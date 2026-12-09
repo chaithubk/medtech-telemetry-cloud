@@ -2,12 +2,13 @@
 CREATE TABLE IF NOT EXISTS vitals (
     id SERIAL PRIMARY KEY,
     timestamp BIGINT NOT NULL UNIQUE,
+    patient_id VARCHAR(64),
     hr FLOAT,
     bp_sys FLOAT,
     bp_dia FLOAT,
     o2_sat FLOAT,
     temperature FLOAT,
-    quality INT,
+    quality VARCHAR(16),
     source VARCHAR(255),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -69,3 +70,7 @@ LIMIT 1;
 -- Grant permissions
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO medtech;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO medtech;
+
+-- Upgrade path for volumes created before vitals contract v2 conformance.
+ALTER TABLE vitals ADD COLUMN IF NOT EXISTS patient_id VARCHAR(64);
+ALTER TABLE vitals ALTER COLUMN quality TYPE VARCHAR(16) USING quality::text;

@@ -34,8 +34,8 @@ body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background:
 
 .risk-LOW { border-color: #166534; }
 .risk-LOW .metric { color: #4ade80; }
-.risk-MEDIUM { border-color: #854d0e; }
-.risk-MEDIUM .metric { color: #facc15; }
+.risk-MODERATE { border-color: #854d0e; }
+.risk-MODERATE .metric { color: #facc15; }
 .risk-HIGH { border-color: #991b1b; }
 .risk-HIGH .metric { color: #f87171; }
 

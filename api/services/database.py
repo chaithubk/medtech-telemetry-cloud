@@ -51,12 +51,12 @@ def _insert_vital_sync(data: dict) -> Optional[int]:
         try:
             result = session.execute(
                 text("""
-                    INSERT INTO vitals (timestamp, hr, bp_sys, bp_dia, o2_sat, temperature, quality, source)
-                    VALUES (:timestamp, :hr, :bp_sys, :bp_dia, :o2_sat, :temperature, :quality, :source)
+                    INSERT INTO vitals (timestamp, patient_id, hr, bp_sys, bp_dia, o2_sat, temperature, quality, source)
+                    VALUES (:timestamp, :patient_id, :hr, :bp_sys, :bp_dia, :o2_sat, :temperature, :quality, :source)
                     ON CONFLICT (timestamp) DO NOTHING
                     RETURNING id
                 """),
-                data
+                {"patient_id": None, **data}
             )
             session.commit()
             row = result.fetchone()
@@ -251,7 +251,7 @@ def _write_vital_influx_sync(data: dict) -> bool:
         if data.get("temperature") is not None:
             point = point.field("temperature", float(data["temperature"]))
         if data.get("quality") is not None:
-            point = point.field("quality", int(data["quality"]))
+            point = point.field("quality", str(data["quality"]))
         write_api.write(bucket=settings.INFLUXDB_BUCKET, org=settings.INFLUXDB_ORG, record=point)
         return True
     except Exception as e:

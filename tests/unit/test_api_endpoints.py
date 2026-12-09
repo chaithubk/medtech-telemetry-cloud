@@ -33,7 +33,7 @@ class TestVitalsEndpoints:
                 "id": 1, "timestamp": 1_000_000, "hr": 75.0,
                 "bp_sys": 120.0, "bp_dia": 80.0,
                 "o2_sat": 98.0, "temperature": 37.0,
-                "quality": 95, "source": "device",
+                "quality": "good", "source": "device",
             }
         ]
         response = client.get("/api/v1/vitals")
@@ -88,7 +88,7 @@ class TestVitalsEndpoints:
         mock_influx.return_value = True
         body = {
             "timestamp": 1_000_000, "hr": 75.0, "bp_sys": 120.0, "bp_dia": 80.0,
-            "o2_sat": 98.0, "temperature": 37.0, "quality": 95, "source": "test",
+            "o2_sat": 98.0, "temperature": 37.0, "quality": "good", "source": "test",
         }
         response = client.post("/api/v1/vitals", json=body)
         assert response.status_code == 200

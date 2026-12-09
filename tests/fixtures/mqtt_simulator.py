@@ -4,11 +4,15 @@ import json
 import logging
 import random
 import time
+from pathlib import Path
 from typing import List, Optional
 
 import paho.mqtt.client as mqtt_lib
 
 logger = logging.getLogger(__name__)
+
+_CONTRACTS_DIR = Path(__file__).parent / "contracts"
+_VITALS_CONTRACT_EXAMPLE = json.loads((_CONTRACTS_DIR / "vitals.example.json").read_text())
 
 SCENARIOS = {
     "healthy": {
@@ -17,7 +21,7 @@ SCENARIOS = {
         "bp_dia": (75, 85),
         "o2_sat": (97, 99),
         "temperature": (36.5, 37.2),
-        "quality": 95,
+        "quality": "good",
     },
     "tachycardia": {
         "hr": (120, 140),
@@ -25,7 +29,7 @@ SCENARIOS = {
         "bp_dia": (82, 90),
         "o2_sat": (96, 98),
         "temperature": (37.2, 38.0),
-        "quality": 90,
+        "quality": "good",
     },
     "hypoxia": {
         "hr": (95, 110),
@@ -33,7 +37,7 @@ SCENARIOS = {
         "bp_dia": (88, 95),
         "o2_sat": (88, 92),
         "temperature": (37.0, 37.5),
-        "quality": 85,
+        "quality": "degraded",
     },
     "fever": {
         "hr": (88, 98),
@@ -41,7 +45,7 @@ SCENARIOS = {
         "bp_dia": (80, 88),
         "o2_sat": (94, 97),
         "temperature": (39.0, 40.0),
-        "quality": 88,
+        "quality": "degraded",
     },
 }
 
@@ -102,21 +106,24 @@ class MQTTSimulator:
         bp_dia: float = 80,
         o2_sat: float = 98,
         temperature: float = 37.0,
-        quality: int = 95,
+        quality: str = "good",
         source: str = "simulator",
         timestamp: Optional[int] = None,
     ) -> dict:
-        """Publish a single vital reading to medtech/vitals/latest."""
-        payload = {
-            "timestamp": timestamp or int(time.time() * 1000),
-            "hr": hr,
-            "bp_sys": bp_sys,
-            "bp_dia": bp_dia,
-            "o2_sat": o2_sat,
-            "temperature": temperature,
-            "quality": quality,
-            "source": source,
-        }
+        """Publish a contract v2.1.1 vital reading to medtech/vitals/latest."""
+        payload = dict(_VITALS_CONTRACT_EXAMPLE)
+        payload.update(
+            {
+                "timestamp": timestamp or int(time.time() * 1000),
+                "hr": hr,
+                "bp_sys": bp_sys,
+                "bp_dia": bp_dia,
+                "o2_sat": o2_sat,
+                "temperature": temperature,
+                "quality": quality,
+                "source": source,
+            }
+        )
         self._client.publish("medtech/vitals/latest", json.dumps(payload), qos=1)
         logger.debug(f"Published vital: {payload}")
         return payload
@@ -129,13 +136,21 @@ class MQTTSimulator:
         model_latency_ms: float = 45.0,
         timestamp: Optional[int] = None,
     ) -> dict:
-        """Publish a single prediction to medtech/predictions/sepsis."""
+        """Publish a single prediction to medtech/predictions/sepsis.
+
+        Mirrors medtech-edge-analytics serialize_prediction() output.
+        """
+        ts = timestamp or int(time.time() * 1000)
         payload = {
-            "timestamp": timestamp or int(time.time() * 1000),
             "risk_score": risk_score,
             "risk_level": risk_level,
             "confidence": confidence,
+            "timestamp_ms": ts,
+            "features_used": 20,
             "model_latency_ms": model_latency_ms,
+            "patient_id": "P001",
+            "vitals_version": "2.1.1",
+            "vitals_timestamp": ts,
         }
         self._client.publish("medtech/predictions/sepsis", json.dumps(payload), qos=1)
         logger.debug(f"Published prediction: {payload}")
@@ -198,7 +213,7 @@ class MQTTSimulator:
         payloads = []
         ts = base_timestamp or int(time.time() * 1000)
         for i, score in enumerate(scores):
-            level = "HIGH" if score >= 70 else "MEDIUM" if score >= 40 else "LOW"
+            level = "HIGH" if score >= 70 else "MODERATE" if score >= 40 else "LOW"
             payload = self.publish_prediction(
                 risk_score=score,
                 risk_level=level,

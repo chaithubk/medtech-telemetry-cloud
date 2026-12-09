@@ -17,7 +17,7 @@ class TestHandleVitalShortCircuit:
         payload = {
             "timestamp": 1_000_000, "hr": 75.0, "bp_sys": 120.0,
             "bp_dia": 80.0, "o2_sat": 98.0, "temperature": 37.0,
-            "quality": 95, "source": "test",
+            "quality": "good", "source": "test",
         }
 
         with (
@@ -38,7 +38,7 @@ class TestHandleVitalShortCircuit:
         payload = {
             "timestamp": 1_000_000, "hr": 75.0, "bp_sys": 120.0,
             "bp_dia": 80.0, "o2_sat": 98.0, "temperature": 37.0,
-            "quality": 95, "source": "test",
+            "quality": "good", "source": "test",
         }
 
         with (
@@ -59,7 +59,7 @@ class TestHandleVitalShortCircuit:
         payload = {
             "timestamp": 1_000_000, "hr": 75.0, "bp_sys": 120.0,
             "bp_dia": 80.0, "o2_sat": 98.0, "temperature": 37.0,
-            "quality": 95, "source": "test",
+            "quality": "good", "source": "test",
         }
         broadcaster = AsyncMock()
         set_ws_broadcaster(broadcaster)

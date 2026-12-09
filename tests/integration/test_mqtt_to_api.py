@@ -84,7 +84,7 @@ class TestDirectInsertAndRetrieve:
             "bp_dia": 82.0,
             "o2_sat": 97.5,
             "temperature": 37.1,
-            "quality": 93,
+            "quality": "good",
             "source": "integration-test",
         }
         resp = api_client.post("/api/v1/vitals", json=vital)

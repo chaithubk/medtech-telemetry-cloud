@@ -1,7 +1,14 @@
 """Pydantic models for MQTT payload validation."""
 
-from pydantic import BaseModel, ConfigDict, field_validator
 from typing import Optional
+
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+
+# Vitals contract v2.1.1 (chaithubk/medtech-telemetry-contract, schemas/vitals/vitals.schema.json)
+VALID_QUALITY = {"good", "degraded", "poor"}
+
+# Risk tiers emitted by medtech-edge-analytics (src/inference/sepsis_scorer.py::_classify_risk)
+VALID_RISK_LEVELS = {"LOW", "MODERATE", "HIGH"}
 
 
 class VitalPayload(BaseModel):
@@ -15,14 +22,26 @@ class VitalPayload(BaseModel):
     bp_dia: Optional[float] = None
     o2_sat: Optional[float] = None
     temperature: Optional[float] = None
-    quality: Optional[int] = None
+    quality: Optional[str] = None
     source: str = "device"
+    # v2 contract fields persisted for context; remaining contract fields are ignored.
+    patient_id: Optional[str] = None
+    version: Optional[str] = None
+    respiratory_rate: Optional[float] = None
+    sepsis_stage: Optional[str] = None
 
     @field_validator("timestamp")
     @classmethod
     def timestamp_must_be_non_negative(cls, v: int) -> int:
         if v < 0:
             raise ValueError("timestamp must be non-negative")
+        return v
+
+    @field_validator("quality")
+    @classmethod
+    def quality_valid(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v not in VALID_QUALITY:
+            raise ValueError(f"quality must be one of {sorted(VALID_QUALITY)}")
         return v
 
     @field_validator("hr")
@@ -43,13 +62,17 @@ class VitalPayload(BaseModel):
 class PredictionPayload(BaseModel):
     """Sepsis prediction from edge analytics."""
 
-    model_config = ConfigDict(protected_namespaces=())
+    model_config = ConfigDict(protected_namespaces=(), populate_by_name=True)
 
-    timestamp: int
+    # Edge publishes `timestamp_ms`; stored as `timestamp` to match the predictions table.
+    timestamp: int = Field(validation_alias=AliasChoices("timestamp_ms", "timestamp"))
     risk_score: float
     risk_level: str
     confidence: float
     model_latency_ms: Optional[float] = None
+    patient_id: Optional[str] = None
+    vitals_version: Optional[str] = None
+    vitals_timestamp: Optional[int] = None
 
     @field_validator("timestamp")
     @classmethod
@@ -75,7 +98,6 @@ class PredictionPayload(BaseModel):
     @field_validator("risk_level")
     @classmethod
     def risk_level_valid(cls, v: str) -> str:
-        valid = {"LOW", "MEDIUM", "HIGH"}
-        if v.upper() not in valid:
-            raise ValueError(f"risk_level must be one of {valid}")
+        if v.upper() not in VALID_RISK_LEVELS:
+            raise ValueError(f"risk_level must be one of {sorted(VALID_RISK_LEVELS)}")
         return v.upper()
