@@ -2,6 +2,7 @@
 set -euo pipefail
 
 # Publishes changing vitals to MQTT so the dashboard updates continuously.
+# Payloads follow medtech-telemetry-contract vitals v2.1.1 (healthy scenario).
 #
 # Usage examples:
 #   bash scripts/publish_live_vitals.sh
@@ -12,6 +13,7 @@ PORT="${PORT:-1883}"
 TOPIC="${TOPIC:-medtech/vitals/latest}"
 INTERVAL="${INTERVAL:-1}"
 SOURCE="${SOURCE:-live-sim}"
+PATIENT_ID="${PATIENT_ID:-P001}"
 COUNT="${COUNT:-0}"
 
 if ! command -v mosquitto_pub >/dev/null 2>&1; then
@@ -37,13 +39,15 @@ while true; do
   bp_dia=$((65 + RANDOM % 21))
   o2_tenths=$((940 + RANDOM % 60))
   temp_tenths=$((360 + RANDOM % 25))
-  quality=$((85 + RANDOM % 16))
+  rr=$((12 + RANDOM % 7))
+  qualities=(good good good degraded)
+  quality="${qualities[$((RANDOM % 4))]}"
 
   o2_sat="$(awk "BEGIN { printf \"%.1f\", ${o2_tenths}/10 }")"
   temperature="$(awk "BEGIN { printf \"%.1f\", ${temp_tenths}/10 }")"
 
-  payload=$(printf '{"timestamp":%s,"hr":%s,"bp_sys":%s,"bp_dia":%s,"o2_sat":%s,"temperature":%s,"quality":%s,"source":"%s"}' \
-    "$ts" "$hr" "$bp_sys" "$bp_dia" "$o2_sat" "$temperature" "$quality" "$SOURCE")
+  payload=$(printf '{"version":"2.1.1","patient_id":"%s","scenario":"healthy","scenario_stage":"healthy","timestamp":%s,"hr":%s,"bp_sys":%s,"bp_dia":%s,"o2_sat":%s,"temperature":%s,"respiratory_rate":%s,"wbc":7.5,"lactate":1.0,"creatinine":0.9,"altered_mentation":false,"sirs_score":0,"qsofa_score":0,"sepsis_stage":"none","sepsis_onset_ts":null,"quality":"%s","source":"%s"}' \
+    "$PATIENT_ID" "$ts" "$hr" "$bp_sys" "$bp_dia" "$o2_sat" "$temperature" "$rr" "$quality" "$SOURCE")
 
   mosquitto_pub -h "$HOST" -p "$PORT" -t "$TOPIC" -m "$payload"
   sent=$((sent + 1))
