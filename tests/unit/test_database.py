@@ -21,7 +21,7 @@ class TestInsertVitalSync:
             "timestamp": int(time.time() * 1000),
             "hr": 75.0, "bp_sys": 120.0, "bp_dia": 80.0,
             "o2_sat": 98.0, "temperature": 37.0,
-            "quality": 95, "source": "test",
+            "quality": "good", "source": "test",
         }
         result = _insert_vital_sync(vital)
         assert result == 42
@@ -39,7 +39,7 @@ class TestInsertVitalSync:
         mock_session.execute.return_value = mock_result
 
         vital = {"timestamp": 999, "hr": 70.0, "bp_sys": 115.0, "bp_dia": 75.0,
-                 "o2_sat": 97.0, "temperature": 36.9, "quality": 90, "source": "test"}
+                 "o2_sat": 97.0, "temperature": 36.9, "quality": "good", "source": "test"}
         result = _insert_vital_sync(vital)
         assert result is None
 
@@ -53,7 +53,7 @@ class TestInsertVitalSync:
         mock_session.execute.side_effect = Exception("DB error")
 
         vital = {"timestamp": 888, "hr": 70.0, "bp_sys": 115.0, "bp_dia": 75.0,
-                 "o2_sat": 97.0, "temperature": 36.9, "quality": 90, "source": "test"}
+                 "o2_sat": 97.0, "temperature": 36.9, "quality": "good", "source": "test"}
         result = _insert_vital_sync(vital)
         assert result is None
         mock_session.rollback.assert_called_once()

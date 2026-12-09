@@ -44,7 +44,7 @@ class TestPostgreSQLOperations:
             "bp_dia": 81.0,
             "o2_sat": 97.5,
             "temperature": 37.1,
-            "quality": 92,
+            "quality": "good",
             "source": "db-sync-test",
         }
         # May be None if duplicate (test re-runs)
@@ -84,7 +84,7 @@ class TestPostgreSQLOperations:
             "bp_dia": 78.0,
             "o2_sat": 98.0,
             "temperature": 36.9,
-            "quality": 90,
+            "quality": "good",
             "source": "dup-test",
         }
         first = _insert_vital_sync(vital)

@@ -65,7 +65,7 @@ class TestPredictionAlerts:
         assert check_prediction_alerts(pred) == []
 
     def test_medium_risk_triggers_medium_alert(self):
-        pred = {"risk_score": 50.0, "risk_level": "MEDIUM", "confidence": 0.75}
+        pred = {"risk_score": 50.0, "risk_level": "MODERATE", "confidence": 0.75}
         alerts = check_prediction_alerts(pred)
         assert any(a["alert_type"] == "sepsis_risk_medium" for a in alerts)
         medium = next(a for a in alerts if a["alert_type"] == "sepsis_risk_medium")

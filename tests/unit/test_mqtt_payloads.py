@@ -16,7 +16,7 @@ class TestVitalPayload:
             bp_dia=80,
             o2_sat=98,
             temperature=37.0,
-            quality=95,
+            quality="good",
             source="device",
         )
         assert v.hr == 75
@@ -88,8 +88,8 @@ class TestPredictionPayload:
         assert p.risk_level == "LOW"
 
     def test_medium_risk_level(self):
-        p = PredictionPayload(timestamp=1000, risk_score=50, risk_level="MEDIUM", confidence=0.7)
-        assert p.risk_level == "MEDIUM"
+        p = PredictionPayload(timestamp=1000, risk_score=50, risk_level="MODERATE", confidence=0.7)
+        assert p.risk_level == "MODERATE"
 
     def test_invalid_risk_level_raises(self):
         with pytest.raises(ValidationError):
@@ -105,11 +105,11 @@ class TestPredictionPayload:
 
     def test_confidence_above_1_raises(self):
         with pytest.raises(ValidationError):
-            PredictionPayload(timestamp=1000, risk_score=50, risk_level="MEDIUM", confidence=1.5)
+            PredictionPayload(timestamp=1000, risk_score=50, risk_level="MODERATE", confidence=1.5)
 
     def test_confidence_negative_raises(self):
         with pytest.raises(ValidationError):
-            PredictionPayload(timestamp=1000, risk_score=50, risk_level="MEDIUM", confidence=-0.1)
+            PredictionPayload(timestamp=1000, risk_score=50, risk_level="MODERATE", confidence=-0.1)
 
     def test_negative_timestamp_raises(self):
         with pytest.raises(ValidationError):

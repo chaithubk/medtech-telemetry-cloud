@@ -46,7 +46,7 @@ def sample_vital():
         "bp_dia": 80.0,
         "o2_sat": 98.0,
         "temperature": 37.0,
-        "quality": 95,
+        "quality": "good",
         "source": "test",
     }
 

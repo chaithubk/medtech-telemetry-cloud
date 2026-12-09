@@ -33,7 +33,7 @@ class TestHealthyPatientFlow:
             "bp_dia": 80.0,
             "o2_sat": 98.0,
             "temperature": 37.0,
-            "quality": 95,
+            "quality": "good",
             "source": "simulator",
         }
         mock_pred.return_value = {
@@ -173,7 +173,7 @@ class TestWebSocketRealTime:
             "bp_dia": 77.0,
             "o2_sat": 98.5,
             "temperature": 37.0,
-            "quality": 96,
+            "quality": "good",
             "source": "simulator",
         }
         resp = api_client.get("/api/v1/vitals/latest")
