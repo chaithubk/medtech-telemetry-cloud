@@ -60,7 +60,7 @@ class VitalPayload(BaseModel):
 
 
 class PredictionPayload(BaseModel):
-    """Sepsis prediction from edge analytics."""
+    """Sepsis prediction from edge analytics (telemetry-contract predictions v2.2.0)."""
 
     model_config = ConfigDict(protected_namespaces=(), populate_by_name=True)
 
@@ -73,6 +73,9 @@ class PredictionPayload(BaseModel):
     patient_id: Optional[str] = None
     vitals_version: Optional[str] = None
     vitals_timestamp: Optional[int] = None
+    features_used: Optional[int] = None
+    # Contract version the edge published against; absent on pre-2.2.0 payloads.
+    version: Optional[str] = None
 
     @field_validator("timestamp")
     @classmethod

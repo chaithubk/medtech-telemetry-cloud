@@ -1,11 +1,12 @@
 {
-  "risk_score": 55.0,
-  "risk_level": "MODERATE",
-  "confidence": 0.55,
-  "timestamp_ms": 1765280000000,
+  "version": "2.2.0",
+  "patient_id": "patient-001",
+  "timestamp_ms": 1746376801250,
+  "risk_score": 78.42,
+  "risk_level": "HIGH",
+  "confidence": 0.7842,
   "features_used": 20,
-  "model_latency_ms": 1.2,
-  "patient_id": "P001",
+  "model_latency_ms": 1.87,
   "vitals_version": "2.1.1",
-  "vitals_timestamp": 1765280000000
+  "vitals_timestamp": 1746376800000
 }

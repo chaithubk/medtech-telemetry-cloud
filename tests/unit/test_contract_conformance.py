@@ -34,13 +34,28 @@ class TestVitalsContract:
             VitalPayload(**payload)
 
 
-class TestPredictionShape:
-    def test_edge_prediction_accepted(self):
+class TestPredictionContract:
+    def test_contract_example_accepted(self):
         example = _load("prediction.example.json")
         pred = PredictionPayload(**example)
         assert pred.timestamp == example["timestamp_ms"]
-        assert pred.risk_level == "MODERATE"
+        assert pred.risk_level == example["risk_level"]
+        assert pred.version == example["version"]
         assert pred.model_dump()["timestamp"] == example["timestamp_ms"]
+
+    def test_model_covers_every_contract_property(self):
+        schema = _load("predictions.schema.json")
+        names = set()
+        for name, field in PredictionPayload.model_fields.items():
+            names.add(name)
+            alias = field.validation_alias
+            names.update(getattr(alias, "choices", []) or [])
+        assert set(schema["properties"]) <= names
+
+    def test_pre_contract_payload_without_version_accepted(self):
+        payload = _load("prediction.example.json")
+        payload.pop("version")
+        assert PredictionPayload(**payload).version is None
 
     def test_legacy_timestamp_field_accepted(self):
         payload = _load("prediction.example.json")
