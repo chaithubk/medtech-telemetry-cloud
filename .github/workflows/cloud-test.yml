@@ -30,11 +30,9 @@ jobs:
 
       - name: Check formatting (black)
         run: black --check api/ tests/ --line-length 100
-        continue-on-error: true
 
       - name: Lint (flake8)
         run: flake8 api/ tests/ --max-line-length=120 --ignore=E501,W503
-        continue-on-error: true
 
   # ── 2. Unit Tests ──────────────────────────────────────────────────
   unit-tests:
@@ -58,6 +56,7 @@ jobs:
           pytest tests/unit/ tests/acceptance/ -v --tb=short \
             --cov=api --cov-report=term-missing \
             --cov-report=xml:coverage.xml \
+            --cov-fail-under=80 \
             -p no:warnings
         env:
           MQTT_BROKER: localhost
@@ -94,17 +93,6 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
-      mqtt:
-        image: eclipse-mosquitto:latest
-        ports:
-          - 1883:1883
-        volumes: []
-        options: >-
-          --health-cmd "mosquitto_sub -h localhost -t test -C 1 -W 3 || true"
-          --health-interval 10s
-          --health-timeout 10s
-          --health-retries 3
-
     steps:
       - uses: actions/checkout@v4
 
@@ -120,14 +108,15 @@ jobs:
         run: |
           PGPASSWORD=medtech123 psql -h localhost -U medtech -d telemetry -f config/init.sql
 
-      - name: Configure Mosquitto (allow anonymous)
+      - name: Start Mosquitto (anonymous, test only)
         run: |
-          MQTT_CID=$(docker ps -q --filter "expose=1883")
-          if [ -n "$MQTT_CID" ]; then
-            docker exec "$MQTT_CID" sh -c \
-              'printf "listener 1883\nallow_anonymous true\n" > /mosquitto/config/mosquitto.conf && kill -HUP 1'
-          fi
-        continue-on-error: true
+          docker run -d --name mqtt -p 1883:1883 eclipse-mosquitto:2.0.20 \
+            mosquitto -c /mosquitto-no-auth.conf
+          for i in $(seq 1 15); do
+            docker exec mqtt mosquitto_sub -t '$SYS/broker/version' -C 1 -W 2 >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          docker logs mqtt; exit 1
 
       - name: Run integration tests
         run: |
@@ -242,13 +231,11 @@ jobs:
           echo "Integration Tests:  ${{ needs.integration-tests.result }}"
           echo "Docker Build:       ${{ needs.docker-build.result }}"
           echo "E2E Simulator:      ${{ needs.e2e-simulator.result }}"
-          if [ "${{ needs.unit-tests.result }}" != "success" ]; then
-            echo "❌ Unit tests failed"; exit 1
-          fi
-          if [ "${{ needs.docker-build.result }}" != "success" ]; then
-            echo "❌ Docker build failed"; exit 1
-          fi
-          if [ "${{ needs.e2e-simulator.result }}" != "success" ]; then
-            echo "❌ E2E simulator tests failed"; exit 1
-          fi
+          for r in "${{ needs.code-quality.result }}" "${{ needs.unit-tests.result }}" \
+                   "${{ needs.integration-tests.result }}" "${{ needs.docker-build.result }}" \
+                   "${{ needs.e2e-simulator.result }}"; do
+            if [ "$r" != "success" ]; then
+              echo "❌ A required job did not succeed ($r)"; exit 1
+            fi
+          done
           echo "🎉 All critical checks passed"

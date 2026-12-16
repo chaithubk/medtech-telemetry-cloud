@@ -3,7 +3,7 @@ version: '3.8'
 services:
   # MQTT Broker
   mqtt:
-    image: eclipse-mosquitto:latest
+    image: eclipse-mosquitto:2.0.20
     container_name: telemetry-mqtt
     hostname: mqtt
     ports:
