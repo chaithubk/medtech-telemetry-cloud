@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture(scope="module")
 def client():
     from api.main import app
+
     return TestClient(app)
 
 
@@ -30,10 +31,15 @@ class TestVitalsEndpoints:
     def test_get_vitals_returns_list(self, mock_db, client):
         mock_db.return_value = [
             {
-                "id": 1, "timestamp": 1_000_000, "hr": 75.0,
-                "bp_sys": 120.0, "bp_dia": 80.0,
-                "o2_sat": 98.0, "temperature": 37.0,
-                "quality": "good", "source": "device",
+                "id": 1,
+                "timestamp": 1_000_000,
+                "hr": 75.0,
+                "bp_sys": 120.0,
+                "bp_dia": 80.0,
+                "o2_sat": 98.0,
+                "temperature": 37.0,
+                "quality": "good",
+                "source": "device",
             }
         ]
         response = client.get("/api/v1/vitals")
@@ -87,8 +93,14 @@ class TestVitalsEndpoints:
         mock_insert.return_value = 10
         mock_influx.return_value = True
         body = {
-            "timestamp": 1_000_000, "hr": 75.0, "bp_sys": 120.0, "bp_dia": 80.0,
-            "o2_sat": 98.0, "temperature": 37.0, "quality": "good", "source": "test",
+            "timestamp": 1_000_000,
+            "hr": 75.0,
+            "bp_sys": 120.0,
+            "bp_dia": 80.0,
+            "o2_sat": 98.0,
+            "temperature": 37.0,
+            "quality": "good",
+            "source": "test",
         }
         response = client.post("/api/v1/vitals", json=body)
         assert response.status_code == 200
@@ -110,7 +122,13 @@ class TestPredictionsEndpoints:
     @patch("api.routes.predictions.database.get_predictions", new_callable=AsyncMock)
     def test_get_predictions_returns_list(self, mock_db, client):
         mock_db.return_value = [
-            {"id": 1, "timestamp": 1_000_000, "risk_score": 45.0, "risk_level": "LOW", "confidence": 0.75}
+            {
+                "id": 1,
+                "timestamp": 1_000_000,
+                "risk_score": 45.0,
+                "risk_level": "LOW",
+                "confidence": 0.75,
+            }
         ]
         response = client.get("/api/v1/predictions")
         assert response.status_code == 200
@@ -121,8 +139,11 @@ class TestPredictionsEndpoints:
     @patch("api.routes.predictions.database.get_latest_prediction", new_callable=AsyncMock)
     def test_get_latest_prediction_returns_record(self, mock_db, client):
         mock_db.return_value = {
-            "id": 1, "timestamp": 1_000_000,
-            "risk_score": 30.0, "risk_level": "LOW", "confidence": 0.8,
+            "id": 1,
+            "timestamp": 1_000_000,
+            "risk_score": 30.0,
+            "risk_level": "LOW",
+            "confidence": 0.8,
         }
         response = client.get("/api/v1/predictions/latest")
         assert response.status_code == 200
@@ -140,7 +161,10 @@ class TestPredictionsEndpoints:
         mock_insert.return_value = 5
         mock_influx.return_value = True
         body = {
-            "timestamp": 1_000_000, "risk_score": 30.0, "risk_level": "LOW", "confidence": 0.8,
+            "timestamp": 1_000_000,
+            "risk_score": 30.0,
+            "risk_level": "LOW",
+            "confidence": 0.8,
         }
         response = client.post("/api/v1/predictions", json=body)
         assert response.status_code == 200
@@ -149,8 +173,10 @@ class TestPredictionsEndpoints:
 
     def test_post_prediction_invalid_risk_level_returns_422(self, client):
         body = {
-            "timestamp": 1_000_000, "risk_score": 30.0,
-            "risk_level": "INVALID", "confidence": 0.8,
+            "timestamp": 1_000_000,
+            "risk_score": 30.0,
+            "risk_level": "INVALID",
+            "confidence": 0.8,
         }
         response = client.post("/api/v1/predictions", json=body)
         assert response.status_code == 422

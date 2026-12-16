@@ -1,6 +1,5 @@
 """Unit tests for MQTTClient message handlers."""
 
-import asyncio
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -15,14 +14,21 @@ class TestHandleVitalShortCircuit:
 
         client = MQTTClient()
         payload = {
-            "timestamp": 1_000_000, "hr": 75.0, "bp_sys": 120.0,
-            "bp_dia": 80.0, "o2_sat": 98.0, "temperature": 37.0,
-            "quality": "good", "source": "test",
+            "timestamp": 1_000_000,
+            "hr": 75.0,
+            "bp_sys": 120.0,
+            "bp_dia": 80.0,
+            "o2_sat": 98.0,
+            "temperature": 37.0,
+            "quality": "good",
+            "source": "test",
         }
 
         with (
             patch("api.services.database.insert_vital", new_callable=AsyncMock, return_value=None),
-            patch("api.services.database.write_vital_to_influx", new_callable=AsyncMock) as mock_influx,
+            patch(
+                "api.services.database.write_vital_to_influx", new_callable=AsyncMock
+            ) as mock_influx,
             patch("api.services.database.insert_alert", new_callable=AsyncMock) as mock_alert,
         ):
             await client._handle_vital(payload)
@@ -36,15 +42,22 @@ class TestHandleVitalShortCircuit:
 
         client = MQTTClient()
         payload = {
-            "timestamp": 1_000_000, "hr": 75.0, "bp_sys": 120.0,
-            "bp_dia": 80.0, "o2_sat": 98.0, "temperature": 37.0,
-            "quality": "good", "source": "test",
+            "timestamp": 1_000_000,
+            "hr": 75.0,
+            "bp_sys": 120.0,
+            "bp_dia": 80.0,
+            "o2_sat": 98.0,
+            "temperature": 37.0,
+            "quality": "good",
+            "source": "test",
         }
 
         with (
             patch("api.services.database.insert_vital", new_callable=AsyncMock, return_value=42),
-            patch("api.services.database.write_vital_to_influx", new_callable=AsyncMock) as mock_influx,
-            patch("api.services.database.insert_alert", new_callable=AsyncMock) as mock_alert,
+            patch(
+                "api.services.database.write_vital_to_influx", new_callable=AsyncMock
+            ) as mock_influx,
+            patch("api.services.database.insert_alert", new_callable=AsyncMock),
         ):
             await client._handle_vital(payload)
 
@@ -57,16 +70,23 @@ class TestHandleVitalShortCircuit:
 
         client = MQTTClient()
         payload = {
-            "timestamp": 1_000_000, "hr": 75.0, "bp_sys": 120.0,
-            "bp_dia": 80.0, "o2_sat": 98.0, "temperature": 37.0,
-            "quality": "good", "source": "test",
+            "timestamp": 1_000_000,
+            "hr": 75.0,
+            "bp_sys": 120.0,
+            "bp_dia": 80.0,
+            "o2_sat": 98.0,
+            "temperature": 37.0,
+            "quality": "good",
+            "source": "test",
         }
         broadcaster = AsyncMock()
         set_ws_broadcaster(broadcaster)
 
         try:
             with (
-                patch("api.services.database.insert_vital", new_callable=AsyncMock, return_value=None),
+                patch(
+                    "api.services.database.insert_vital", new_callable=AsyncMock, return_value=None
+                ),
                 patch("api.services.database.write_vital_to_influx", new_callable=AsyncMock),
                 patch("api.services.database.insert_alert", new_callable=AsyncMock),
             ):
@@ -85,13 +105,19 @@ class TestHandlePredictionShortCircuit:
 
         client = MQTTClient()
         payload = {
-            "timestamp": 2_000_000, "risk_score": 30.0,
-            "risk_level": "LOW", "confidence": 0.8,
+            "timestamp": 2_000_000,
+            "risk_score": 30.0,
+            "risk_level": "LOW",
+            "confidence": 0.8,
         }
 
         with (
-            patch("api.services.database.insert_prediction", new_callable=AsyncMock, return_value=None),
-            patch("api.services.database.write_prediction_to_influx", new_callable=AsyncMock) as mock_influx,
+            patch(
+                "api.services.database.insert_prediction", new_callable=AsyncMock, return_value=None
+            ),
+            patch(
+                "api.services.database.write_prediction_to_influx", new_callable=AsyncMock
+            ) as mock_influx,
             patch("api.services.database.insert_alert", new_callable=AsyncMock) as mock_alert,
         ):
             await client._handle_prediction(payload)
@@ -109,9 +135,7 @@ class TestLogFutureException:
         future = MagicMock()
         future.exception.return_value = RuntimeError("boom")
 
-        with patch.object(
-            logging.getLogger("api.services.mqtt_client"), "error"
-        ) as mock_log:
+        with patch.object(logging.getLogger("api.services.mqtt_client"), "error") as mock_log:
             client._log_future_exception(future)
 
         mock_log.assert_called_once()
@@ -125,9 +149,7 @@ class TestLogFutureException:
         future = MagicMock()
         future.exception.return_value = None
 
-        with patch.object(
-            logging.getLogger("api.services.mqtt_client"), "error"
-        ) as mock_log:
+        with patch.object(logging.getLogger("api.services.mqtt_client"), "error") as mock_log:
             client._log_future_exception(future)
 
         mock_log.assert_not_called()

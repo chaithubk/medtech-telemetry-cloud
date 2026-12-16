@@ -9,7 +9,4 @@ router = APIRouter()
 @router.get("/health", response_model=HealthResponse)
 async def health_check():
     """Service health check."""
-    return HealthResponse(
-        status="healthy",
-        message="MedTech Telemetry Cloud API is running"
-    )
+    return HealthResponse(status="healthy", message="MedTech Telemetry Cloud API is running")

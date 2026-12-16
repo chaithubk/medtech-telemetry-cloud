@@ -1,6 +1,5 @@
 """Integration tests: WebSocket real-time stream."""
 
-import json
 import pytest
 from fastapi.testclient import TestClient
 

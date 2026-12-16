@@ -21,5 +21,7 @@ async def get_trends(
 ):
     """Get time-series trend data for a vital metric from InfluxDB."""
     if metric not in VALID_METRICS:
-        raise HTTPException(status_code=400, detail=f"metric must be one of {sorted(VALID_METRICS)}")
+        raise HTTPException(
+            status_code=400, detail=f"metric must be one of {sorted(VALID_METRICS)}"
+        )
     return await database.query_vitals_trends(metric=metric, hours=hours)
