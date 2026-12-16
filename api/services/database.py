@@ -1,7 +1,7 @@
 """Database operations for PostgreSQL and InfluxDB."""
 
 import logging
-from typing import Optional, List, Dict, Any
+from typing import Optional, List
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from influxdb_client import InfluxDBClient, Point
@@ -50,13 +50,15 @@ def _insert_vital_sync(data: dict) -> Optional[int]:
     with SessionLocal() as session:
         try:
             result = session.execute(
-                text("""
+                text(
+                    """
                     INSERT INTO vitals (timestamp, patient_id, hr, bp_sys, bp_dia, o2_sat, temperature, quality, source)
                     VALUES (:timestamp, :patient_id, :hr, :bp_sys, :bp_dia, :o2_sat, :temperature, :quality, :source)
                     ON CONFLICT (timestamp) DO NOTHING
                     RETURNING id
-                """),
-                {"patient_id": None, **data}
+                """
+                ),
+                {"patient_id": None, **data},
             )
             session.commit()
             row = result.fetchone()
@@ -72,13 +74,15 @@ def _insert_prediction_sync(data: dict) -> Optional[int]:
     with SessionLocal() as session:
         try:
             result = session.execute(
-                text("""
+                text(
+                    """
                     INSERT INTO predictions (timestamp, risk_score, risk_level, confidence, model_latency_ms)
                     VALUES (:timestamp, :risk_score, :risk_level, :confidence, :model_latency_ms)
                     ON CONFLICT (timestamp) DO NOTHING
                     RETURNING id
-                """),
-                data
+                """
+                ),
+                data,
             )
             session.commit()
             row = result.fetchone()
@@ -91,9 +95,7 @@ def _insert_prediction_sync(data: dict) -> Optional[int]:
 
 def _get_latest_vital_sync() -> Optional[dict]:
     with SessionLocal() as session:
-        result = session.execute(
-            text("SELECT * FROM vitals ORDER BY timestamp DESC LIMIT 1")
-        )
+        result = session.execute(text("SELECT * FROM vitals ORDER BY timestamp DESC LIMIT 1"))
         row = result.mappings().fetchone()
         return dict(row) if row else None
 
@@ -103,32 +105,28 @@ def _get_vitals_sync(limit: int, hours: Optional[int]) -> List[dict]:
         if hours:
             cutoff = int(time.time() * 1000) - (hours * 3600 * 1000)
             result = session.execute(
-                text("SELECT * FROM vitals WHERE timestamp >= :cutoff ORDER BY timestamp DESC LIMIT :limit"),
-                {"cutoff": cutoff, "limit": limit}
+                text(
+                    "SELECT * FROM vitals WHERE timestamp >= :cutoff ORDER BY timestamp DESC LIMIT :limit"
+                ),
+                {"cutoff": cutoff, "limit": limit},
             )
         else:
             result = session.execute(
-                text("SELECT * FROM vitals ORDER BY timestamp DESC LIMIT :limit"),
-                {"limit": limit}
+                text("SELECT * FROM vitals ORDER BY timestamp DESC LIMIT :limit"), {"limit": limit}
             )
         return [dict(row) for row in result.mappings()]
 
 
 def _get_vital_by_id_sync(vital_id: int) -> Optional[dict]:
     with SessionLocal() as session:
-        result = session.execute(
-            text("SELECT * FROM vitals WHERE id = :id"),
-            {"id": vital_id}
-        )
+        result = session.execute(text("SELECT * FROM vitals WHERE id = :id"), {"id": vital_id})
         row = result.mappings().fetchone()
         return dict(row) if row else None
 
 
 def _get_latest_prediction_sync() -> Optional[dict]:
     with SessionLocal() as session:
-        result = session.execute(
-            text("SELECT * FROM predictions ORDER BY timestamp DESC LIMIT 1")
-        )
+        result = session.execute(text("SELECT * FROM predictions ORDER BY timestamp DESC LIMIT 1"))
         row = result.mappings().fetchone()
         return dict(row) if row else None
 
@@ -138,13 +136,15 @@ def _get_predictions_sync(limit: int, hours: Optional[int]) -> List[dict]:
         if hours:
             cutoff = int(time.time() * 1000) - (hours * 3600 * 1000)
             result = session.execute(
-                text("SELECT * FROM predictions WHERE timestamp >= :cutoff ORDER BY timestamp DESC LIMIT :limit"),
-                {"cutoff": cutoff, "limit": limit}
+                text(
+                    "SELECT * FROM predictions WHERE timestamp >= :cutoff ORDER BY timestamp DESC LIMIT :limit"
+                ),
+                {"cutoff": cutoff, "limit": limit},
             )
         else:
             result = session.execute(
                 text("SELECT * FROM predictions ORDER BY timestamp DESC LIMIT :limit"),
-                {"limit": limit}
+                {"limit": limit},
             )
         return [dict(row) for row in result.mappings()]
 
@@ -152,22 +152,38 @@ def _get_predictions_sync(limit: int, hours: Optional[int]) -> List[dict]:
 def _get_analytics_summary_sync(hours: int) -> dict:
     with SessionLocal() as session:
         cutoff = int(time.time() * 1000) - (hours * 3600 * 1000)
-        v = session.execute(
-            text("""
+        v = (
+            session.execute(
+                text(
+                    """
                 SELECT COUNT(*) as cnt, AVG(hr) as avg_hr, AVG(bp_sys) as avg_bp_sys,
                        AVG(o2_sat) as avg_o2_sat, AVG(temperature) as avg_temp
                 FROM vitals WHERE timestamp >= :cutoff
-            """),
-            {"cutoff": cutoff}
-        ).mappings().fetchone()
-        p = session.execute(
-            text("SELECT COUNT(*) as cnt FROM predictions WHERE timestamp >= :cutoff AND risk_level = 'HIGH'"),
-            {"cutoff": cutoff}
-        ).mappings().fetchone()
-        pc = session.execute(
-            text("SELECT COUNT(*) as cnt FROM predictions WHERE timestamp >= :cutoff"),
-            {"cutoff": cutoff}
-        ).mappings().fetchone()
+            """
+                ),
+                {"cutoff": cutoff},
+            )
+            .mappings()
+            .fetchone()
+        )
+        p = (
+            session.execute(
+                text(
+                    "SELECT COUNT(*) as cnt FROM predictions WHERE timestamp >= :cutoff AND risk_level = 'HIGH'"
+                ),
+                {"cutoff": cutoff},
+            )
+            .mappings()
+            .fetchone()
+        )
+        pc = (
+            session.execute(
+                text("SELECT COUNT(*) as cnt FROM predictions WHERE timestamp >= :cutoff"),
+                {"cutoff": cutoff},
+            )
+            .mappings()
+            .fetchone()
+        )
         return {
             "period_hours": hours,
             "vital_count": v["cnt"] or 0,
@@ -184,13 +200,14 @@ def _get_alerts_sync(limit: int, acknowledged: Optional[bool]) -> List[dict]:
     with SessionLocal() as session:
         if acknowledged is not None:
             result = session.execute(
-                text("SELECT * FROM alerts WHERE acknowledged = :ack ORDER BY created_at DESC LIMIT :limit"),
-                {"ack": acknowledged, "limit": limit}
+                text(
+                    "SELECT * FROM alerts WHERE acknowledged = :ack ORDER BY created_at DESC LIMIT :limit"
+                ),
+                {"ack": acknowledged, "limit": limit},
             )
         else:
             result = session.execute(
-                text("SELECT * FROM alerts ORDER BY created_at DESC LIMIT :limit"),
-                {"limit": limit}
+                text("SELECT * FROM alerts ORDER BY created_at DESC LIMIT :limit"), {"limit": limit}
             )
         return [dict(row) for row in result.mappings()]
 
@@ -199,12 +216,14 @@ def _insert_alert_sync(data: dict) -> Optional[int]:
     with SessionLocal() as session:
         try:
             result = session.execute(
-                text("""
+                text(
+                    """
                     INSERT INTO alerts (vital_id, prediction_id, alert_type, message, severity)
                     VALUES (:vital_id, :prediction_id, :alert_type, :message, :severity)
                     RETURNING id
-                """),
-                data
+                """
+                ),
+                data,
             )
             session.commit()
             row = result.fetchone()
@@ -219,11 +238,13 @@ def _acknowledge_alert_sync(alert_id: int) -> bool:
     with SessionLocal() as session:
         try:
             result = session.execute(
-                text("""
+                text(
+                    """
                     UPDATE alerts SET acknowledged = TRUE, acknowledged_at = NOW()
                     WHERE id = :id RETURNING id
-                """),
-                {"id": alert_id}
+                """
+                ),
+                {"id": alert_id},
             )
             session.commit()
             return result.fetchone() is not None
@@ -287,21 +308,23 @@ def _query_vitals_trends_sync(metric: str, hours: int) -> List[dict]:
     try:
         client = get_influx_client()
         query_api = client.query_api()
-        flux = f'''
+        flux = f"""
             from(bucket: "{settings.INFLUXDB_BUCKET}")
               |> range(start: -{hours}h)
               |> filter(fn: (r) => r["_measurement"] == "vitals")
               |> filter(fn: (r) => r["_field"] == "{metric}")
               |> sort(columns: ["_time"])
-        '''
+        """
         tables = query_api.query(flux, org=settings.INFLUXDB_ORG)
         results = []
         for table in tables:
             for record in table.records:
-                results.append({
-                    "timestamp": int(record.get_time().timestamp() * 1000),
-                    "value": record.get_value(),
-                })
+                results.append(
+                    {
+                        "timestamp": int(record.get_time().timestamp() * 1000),
+                        "value": record.get_value(),
+                    }
+                )
         return results
     except Exception as e:
         logger.warning(f"InfluxDB query vitals trends failed: {e}")
@@ -312,41 +335,54 @@ def _query_vitals_trends_sync(metric: str, hours: int) -> List[dict]:
 async def insert_vital(data: dict) -> Optional[int]:
     return await asyncio.to_thread(_insert_vital_sync, data)
 
+
 async def insert_prediction(data: dict) -> Optional[int]:
     return await asyncio.to_thread(_insert_prediction_sync, data)
+
 
 async def get_latest_vital() -> Optional[dict]:
     return await asyncio.to_thread(_get_latest_vital_sync)
 
+
 async def get_vitals(limit: int = 10, hours: Optional[int] = None) -> List[dict]:
     return await asyncio.to_thread(_get_vitals_sync, limit, hours)
+
 
 async def get_vital_by_id(vital_id: int) -> Optional[dict]:
     return await asyncio.to_thread(_get_vital_by_id_sync, vital_id)
 
+
 async def get_latest_prediction() -> Optional[dict]:
     return await asyncio.to_thread(_get_latest_prediction_sync)
+
 
 async def get_predictions(limit: int = 10, hours: Optional[int] = None) -> List[dict]:
     return await asyncio.to_thread(_get_predictions_sync, limit, hours)
 
+
 async def get_analytics_summary(hours: int = 24) -> dict:
     return await asyncio.to_thread(_get_analytics_summary_sync, hours)
+
 
 async def get_alerts(limit: int = 20, acknowledged: Optional[bool] = None) -> List[dict]:
     return await asyncio.to_thread(_get_alerts_sync, limit, acknowledged)
 
+
 async def insert_alert(data: dict) -> Optional[int]:
     return await asyncio.to_thread(_insert_alert_sync, data)
+
 
 async def acknowledge_alert(alert_id: int) -> bool:
     return await asyncio.to_thread(_acknowledge_alert_sync, alert_id)
 
+
 async def write_vital_to_influx(data: dict) -> bool:
     return await asyncio.to_thread(_write_vital_influx_sync, data)
 
+
 async def write_prediction_to_influx(data: dict) -> bool:
     return await asyncio.to_thread(_write_prediction_influx_sync, data)
+
 
 async def query_vitals_trends(metric: str, hours: int) -> List[dict]:
     return await asyncio.to_thread(_query_vitals_trends_sync, metric, hours)

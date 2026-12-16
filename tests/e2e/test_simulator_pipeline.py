@@ -52,9 +52,9 @@ def _run_simulator(count: int = 5, interval: float = 0.5) -> subprocess.Complete
 def publish_vitals():
     """Publish 8 vitals before the test module runs, then allow time to process."""
     result = _run_simulator(count=8, interval=0.3)
-    assert result.returncode == 0, (
-        f"Simulator script failed.\nstdout: {result.stdout}\nstderr: {result.stderr}"
-    )
+    assert (
+        result.returncode == 0
+    ), f"Simulator script failed.\nstdout: {result.stdout}\nstderr: {result.stderr}"
     time.sleep(3)  # give the API time to persist all messages
 
 
@@ -69,9 +69,9 @@ class TestAPIReceivesSimulatorData:
         resp = requests.get(f"{API_BASE}/api/v1/vitals/latest", timeout=10)
         assert resp.status_code == 200
         vital = resp.json()
-        assert vital.get("source") == _SOURCE, (
-            f"Expected source={_SOURCE!r}, got {vital.get('source')!r}"
-        )
+        assert (
+            vital.get("source") == _SOURCE
+        ), f"Expected source={_SOURCE!r}, got {vital.get('source')!r}"
 
     def test_latest_vital_has_all_required_fields(self):
         resp = requests.get(f"{API_BASE}/api/v1/vitals/latest", timeout=10)
@@ -93,9 +93,9 @@ class TestAPIReceivesSimulatorData:
         assert resp.status_code == 200
         vitals = resp.json()
         sim_records = [v for v in vitals if v.get("source") == _SOURCE]
-        assert len(sim_records) >= 5, (
-            f"Expected at least 5 simulator vitals in list, found {len(sim_records)}"
-        )
+        assert (
+            len(sim_records) >= 5
+        ), f"Expected at least 5 simulator vitals in list, found {len(sim_records)}"
 
     def test_analytics_summary_reflects_ingested_data(self):
         resp = requests.get(f"{API_BASE}/api/v1/analytics/summary?hours=1", timeout=10)

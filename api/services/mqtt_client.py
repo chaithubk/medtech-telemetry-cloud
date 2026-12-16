@@ -61,7 +61,9 @@ class MQTTClient:
             logger.info(f"MQTT connected to {settings.MQTT_BROKER}:{settings.MQTT_PORT}")
             r1, mid1 = client.subscribe(settings.MQTT_TOPIC_VITALS)
             r2, mid2 = client.subscribe(settings.MQTT_TOPIC_PREDICTIONS)
-            logger.info(f"Subscribed to {settings.MQTT_TOPIC_VITALS} (rc={r1},mid={mid1}) and {settings.MQTT_TOPIC_PREDICTIONS} (rc={r2},mid={mid2})")
+            logger.info(
+                f"Subscribed to {settings.MQTT_TOPIC_VITALS} (rc={r1},mid={mid1}) and {settings.MQTT_TOPIC_PREDICTIONS} (rc={r2},mid={mid2})"
+            )
         else:
             logger.error(f"MQTT connection failed with code {rc}")
 
@@ -87,9 +89,7 @@ class MQTTClient:
             topic = msg.topic
 
             if topic == settings.MQTT_TOPIC_VITALS:
-                future = asyncio.run_coroutine_threadsafe(
-                    self._handle_vital(payload), self._loop
-                )
+                future = asyncio.run_coroutine_threadsafe(self._handle_vital(payload), self._loop)
                 future.add_done_callback(self._log_future_exception)
             elif topic == settings.MQTT_TOPIC_PREDICTIONS:
                 future = asyncio.run_coroutine_threadsafe(
@@ -118,7 +118,9 @@ class MQTTClient:
         if vital_id is None:
             # Duplicate timestamp or DB error – skip InfluxDB write and alert
             # creation to avoid time-series duplicates and orphaned alerts.
-            logger.info("Vital insert returned None (duplicate or DB error); skipping InfluxDB/alerts")
+            logger.info(
+                "Vital insert returned None (duplicate or DB error); skipping InfluxDB/alerts"
+            )
         else:
             await database.write_vital_to_influx(vital_dict)
             alerts = check_vital_alerts(vital_dict, vital_id)
@@ -145,7 +147,9 @@ class MQTTClient:
         if pred_id is None:
             # Duplicate timestamp or DB error – skip InfluxDB write and alert
             # creation to avoid time-series duplicates and orphaned alerts.
-            logger.debug("Prediction insert returned None (duplicate or error); skipping InfluxDB/alerts")
+            logger.debug(
+                "Prediction insert returned None (duplicate or error); skipping InfluxDB/alerts"
+            )
         else:
             await database.write_prediction_to_influx(pred_dict)
             alerts = check_prediction_alerts(pred_dict, pred_id)

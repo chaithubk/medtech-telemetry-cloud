@@ -1,6 +1,5 @@
 """Unit tests for the alert engine threshold checking."""
 
-import pytest
 
 from api.services.alert_engine import check_vital_alerts, check_prediction_alerts
 

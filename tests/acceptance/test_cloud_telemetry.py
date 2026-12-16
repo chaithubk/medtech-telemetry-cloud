@@ -141,8 +141,7 @@ class TestTwentyFourHourAnalytics:
     def test_trend_chart_144_data_points(self, mock_trends, api_client):
         base_ts = int(time.time() * 1000) - 24 * 3600 * 1000
         mock_trends.return_value = [
-            {"timestamp": base_ts + i * 600_000, "value": 72.0 + (i % 10)}
-            for i in range(144)
+            {"timestamp": base_ts + i * 600_000, "value": 72.0 + (i % 10)} for i in range(144)
         ]
         resp = api_client.get("/api/v1/analytics/trends?metric=hr&hours=24")
         assert resp.status_code == 200

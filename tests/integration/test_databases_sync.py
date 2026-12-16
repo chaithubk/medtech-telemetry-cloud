@@ -87,7 +87,7 @@ class TestPostgreSQLOperations:
             "quality": "good",
             "source": "dup-test",
         }
-        first = _insert_vital_sync(vital)
+        _insert_vital_sync(vital)
         second = _insert_vital_sync(vital)  # duplicate – should return None gracefully
         # First insert may or may not return an ID (depends on prior test runs)
         assert second is None or isinstance(second, int)

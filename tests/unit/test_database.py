@@ -2,7 +2,7 @@
 
 import time
 import pytest
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import MagicMock, patch
 
 
 class TestInsertVitalSync:
@@ -19,9 +19,13 @@ class TestInsertVitalSync:
 
         vital = {
             "timestamp": int(time.time() * 1000),
-            "hr": 75.0, "bp_sys": 120.0, "bp_dia": 80.0,
-            "o2_sat": 98.0, "temperature": 37.0,
-            "quality": "good", "source": "test",
+            "hr": 75.0,
+            "bp_sys": 120.0,
+            "bp_dia": 80.0,
+            "o2_sat": 98.0,
+            "temperature": 37.0,
+            "quality": "good",
+            "source": "test",
         }
         result = _insert_vital_sync(vital)
         assert result == 42
@@ -38,8 +42,16 @@ class TestInsertVitalSync:
         mock_result.fetchone.return_value = None  # ON CONFLICT DO NOTHING → no row
         mock_session.execute.return_value = mock_result
 
-        vital = {"timestamp": 999, "hr": 70.0, "bp_sys": 115.0, "bp_dia": 75.0,
-                 "o2_sat": 97.0, "temperature": 36.9, "quality": "good", "source": "test"}
+        vital = {
+            "timestamp": 999,
+            "hr": 70.0,
+            "bp_sys": 115.0,
+            "bp_dia": 75.0,
+            "o2_sat": 97.0,
+            "temperature": 36.9,
+            "quality": "good",
+            "source": "test",
+        }
         result = _insert_vital_sync(vital)
         assert result is None
 
@@ -52,8 +64,16 @@ class TestInsertVitalSync:
         mock_session_class.return_value.__exit__ = MagicMock(return_value=False)
         mock_session.execute.side_effect = Exception("DB error")
 
-        vital = {"timestamp": 888, "hr": 70.0, "bp_sys": 115.0, "bp_dia": 75.0,
-                 "o2_sat": 97.0, "temperature": 36.9, "quality": "good", "source": "test"}
+        vital = {
+            "timestamp": 888,
+            "hr": 70.0,
+            "bp_sys": 115.0,
+            "bp_dia": 75.0,
+            "o2_sat": 97.0,
+            "temperature": 36.9,
+            "quality": "good",
+            "source": "test",
+        }
         result = _insert_vital_sync(vital)
         assert result is None
         mock_session.rollback.assert_called_once()
@@ -71,8 +91,13 @@ class TestInsertPredictionSync:
         mock_result.fetchone.return_value = (7,)
         mock_session.execute.return_value = mock_result
 
-        pred = {"timestamp": 1000, "risk_score": 30.0, "risk_level": "LOW",
-                "confidence": 0.8, "model_latency_ms": 55.0}
+        pred = {
+            "timestamp": 1000,
+            "risk_score": 30.0,
+            "risk_level": "LOW",
+            "confidence": 0.8,
+            "model_latency_ms": 55.0,
+        }
         result = _insert_prediction_sync(pred)
         assert result == 7
 
@@ -85,8 +110,13 @@ class TestInsertPredictionSync:
         mock_session_class.return_value.__exit__ = MagicMock(return_value=False)
         mock_session.execute.side_effect = Exception("DB error")
 
-        pred = {"timestamp": 1000, "risk_score": 30.0, "risk_level": "LOW",
-                "confidence": 0.8, "model_latency_ms": None}
+        pred = {
+            "timestamp": 1000,
+            "risk_score": 30.0,
+            "risk_level": "LOW",
+            "confidence": 0.8,
+            "model_latency_ms": None,
+        }
         result = _insert_prediction_sync(pred)
         assert result is None
 
@@ -101,7 +131,9 @@ class TestGetLatestVitalSync:
         mock_session_class.return_value.__exit__ = MagicMock(return_value=False)
         mock_result = MagicMock()
         mock_result.mappings.return_value.fetchone.return_value = {
-            "id": 1, "timestamp": 5000, "hr": 75.0
+            "id": 1,
+            "timestamp": 5000,
+            "hr": 75.0,
         }
         mock_session.execute.return_value = mock_result
 
