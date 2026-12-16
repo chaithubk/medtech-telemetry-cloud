@@ -60,8 +60,8 @@ def _insert_vital_sync(data: dict) -> Optional[int]:
                 ),
                 {"patient_id": None, **data},
             )
-            session.commit()
             row = result.fetchone()
+            session.commit()
             return row[0] if row else None
         except Exception as e:
             session.rollback()
@@ -84,8 +84,8 @@ def _insert_prediction_sync(data: dict) -> Optional[int]:
                 ),
                 data,
             )
-            session.commit()
             row = result.fetchone()
+            session.commit()
             return row[0] if row else None
         except Exception as e:
             session.rollback()
@@ -225,8 +225,8 @@ def _insert_alert_sync(data: dict) -> Optional[int]:
                 ),
                 data,
             )
-            session.commit()
             row = result.fetchone()
+            session.commit()
             return row[0] if row else None
         except Exception as e:
             session.rollback()
@@ -246,8 +246,9 @@ def _acknowledge_alert_sync(alert_id: int) -> bool:
                 ),
                 {"id": alert_id},
             )
+            row = result.fetchone()
             session.commit()
-            return result.fetchone() is not None
+            return row is not None
         except Exception as e:
             session.rollback()
             logger.error(f"Error acknowledging alert: {e}")
