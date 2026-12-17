@@ -1,0 +1,57 @@
+# Dashboard and device integration
+
+Moved from the root README.
+
+## Web Dashboard
+
+```
+Visit: http://localhost:3000
+
+Displays:
+- Real-time vital readings (updates via WebSocket)
+- Latest sepsis risk prediction
+- Historical trend charts
+- Summary statistics
+```
+
+### Live Changing Demo Data
+
+Use the bundled simulator publisher to continuously send changing vitals.
+
+```bash
+# Continuous stream (Ctrl+C to stop)
+bash scripts/publish_live_vitals.sh
+
+# Example: send 30 messages, one every second
+COUNT=30 INTERVAL=1 SOURCE=demo bash scripts/publish_live_vitals.sh
+```
+
+Optional environment variables:
+
+- `HOST` (default: `localhost`)
+- `PORT` (default: `1883`)
+- `TOPIC` (default: `medtech/vitals/latest`)
+- `INTERVAL` in seconds (default: `1`)
+- `SOURCE` (default: `live-sim`)
+- `COUNT` (default: `0`, meaning continuous)
+
+## Integration with Devices
+
+### Publish from QEMU / any host
+
+```bash
+# Publish a vital reading
+mosquitto_pub -h <cloud-ip> -p 1883 \
+  -t medtech/vitals/latest \
+  -m '{"timestamp":1712973600000,"hr":92,"bp_sys":135,"bp_dia":85,"o2_sat":98,"temperature":37.2,"quality":95,"source":"device-001"}'
+
+# Publish a prediction
+mosquitto_pub -h <cloud-ip> -p 1883 \
+  -t medtech/predictions/sepsis \
+  -m '{"timestamp":1712973600000,"risk_score":45,"risk_level":"LOW","confidence":0.75,"model_latency_ms":87.5}'
+```
+
+### From another Docker Compose project
+
+Set the MQTT broker host to the cloud IP and publish to the topics above; vitals and predictions sync automatically.
+
