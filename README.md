@@ -1,5 +1,7 @@
 # MedTech Telemetry Cloud
 
+> **Disclaimer.** Personal, independent, educational project built on public standards (IEC 60601-1-8, HL7 FHIR, MQTT, Yocto, PhysioNet 2019, Synthea). It uses synthetic data only, was built on personal time and equipment, is not a clinical device, and is not affiliated with any employer.
+
 Open-source cloud backend for real-time medical IoT device data collection, storage, and visualization.
 
 ## Architecture
@@ -375,3 +377,6 @@ Nginx is serving from the wrong path or the container is not running.
 docker compose logs dashboard
 # Look for "403 Forbidden" source path, then fix nginx.conf static root.
 ```
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
