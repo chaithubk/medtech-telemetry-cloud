@@ -151,7 +151,7 @@ Every API call MUST be logged with: `user_id`, `endpoint`, `method`, `timestamp`
 | NFR-002 | Multi-tenant isolation MUST be enforced at the database query level, not application layer | HIPAA §164.312 (access control) |
 | NFR-003 | All API endpoints MUST require authentication (JWT or mTLS in production) | HIPAA §164.312; NIST SP 800-63 |
 | NFR-004 | FHIR export MUST pass FHIR R4 validator | HL7 FHIR R4 specification |
-| NFR-005 | InfluxDB retention policy MUST be configurable (default: 90 days) | Data governance; IEC 62304 §9 |
+| NFR-005 | InfluxDB retention policy MUST be configurable (default: 90 days) | Data governance |
 | NFR-006 | PostgreSQL schema changes MUST be managed via versioned migrations | IEC 62304 §8 (configuration management) |
 
 ---

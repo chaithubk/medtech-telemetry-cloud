@@ -7,6 +7,9 @@ from api.config import settings
 
 logger = logging.getLogger(__name__)
 
+# ILLUSTRATIVE demo thresholds for synthetic data. They are not clinically validated and do
+# not follow the NEWS2 bands.
+# Do not use for clinical decisions.
 ALERT_THRESHOLDS = {
     "hr_high": {
         "field": "hr",
