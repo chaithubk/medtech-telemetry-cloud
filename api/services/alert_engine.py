@@ -91,7 +91,7 @@ def check_prediction_alerts(prediction: dict, prediction_id: Optional[int] = Non
             }
         )
         logger.warning(f"Alert triggered: sepsis_risk_high (score={risk_score})")
-    elif risk_score > settings.ALERT_RISK_MEDIUM_THRESHOLD:
+    elif risk_score >= settings.ALERT_RISK_MEDIUM_THRESHOLD:
         alerts.append(
             {
                 "vital_id": None,
