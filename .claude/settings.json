@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(black --check:*)",
+      "Bash(flake8:*)",
+      "Bash(pytest:*)"
+    ]
+  }
+}
