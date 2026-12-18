@@ -214,28 +214,22 @@ jobs:
         if: always()
         run: docker compose down
 
-  # ── 6. Status Report ───────────────────────────────────────────────
-  status:
+  # Aggregate gate: the single required check for branch rulesets. Lists every
+  # job in this workflow; skipped jobs count as passed, failed/cancelled do not.
+  ci-status:
     name: CI Status
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    needs: [code-quality, unit-tests, integration-tests, docker-build, e2e-simulator]
     if: always()
+    needs: [code-quality, unit-tests, integration-tests, docker-build, e2e-simulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
     steps:
-      - name: Report
+      - name: Evaluate job results
+        env:
+          RESULTS: ${{ toJSON(needs) }}
         run: |
-          echo "=== Cloud API CI Summary ==="
-          echo "Code Quality:       ${{ needs.code-quality.result }}"
-          echo "Unit Tests:         ${{ needs.unit-tests.result }}"
-          echo "Integration Tests:  ${{ needs.integration-tests.result }}"
-          echo "Docker Build:       ${{ needs.docker-build.result }}"
-          echo "E2E Simulator:      ${{ needs.e2e-simulator.result }}"
-          for r in "${{ needs.code-quality.result }}" "${{ needs.unit-tests.result }}" \
-                   "${{ needs.integration-tests.result }}" "${{ needs.docker-build.result }}" \
-                   "${{ needs.e2e-simulator.result }}"; do
-            if [ "$r" != "success" ]; then
-              echo "❌ A required job did not succeed ($r)"; exit 1
-            fi
-          done
-          echo "🎉 All critical checks passed"
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if echo "$RESULTS" | jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' >/dev/null; then
+            echo "::error::One or more CI jobs failed or were cancelled."
+            exit 1
+          fi
