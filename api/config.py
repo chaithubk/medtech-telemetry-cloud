@@ -35,7 +35,8 @@ class Settings(BaseSettings):
 
     # Alert thresholds
     ALERT_RISK_THRESHOLD: float = 70.0
-    ALERT_RISK_MEDIUM_THRESHOLD: float = 40.0
+    # Match medtech-telemetry-contract risk_level bands: LOW < 30, MODERATE 30-70, HIGH > 70
+    ALERT_RISK_MEDIUM_THRESHOLD: float = 30.0
 
     # Logging – env var is LOGLEVEL for backward-compat; also accepts LOG_LEVEL
     LOG_LEVEL: str = Field(

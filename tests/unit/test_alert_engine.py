@@ -70,6 +70,17 @@ class TestPredictionAlerts:
         medium = next(a for a in alerts if a["alert_type"] == "sepsis_risk_medium")
         assert medium["severity"] == "MEDIUM"
 
+    def test_medium_boundaries_match_contract_bands(self):
+        # contract: LOW < 30, MODERATE 30-70 inclusive, HIGH > 70
+        def kind(score):
+            alerts = check_prediction_alerts({"risk_score": score})
+            return alerts[0]["alert_type"] if alerts else None
+
+        assert kind(29.9) is None
+        assert kind(30.0) == "sepsis_risk_medium"
+        assert kind(70.0) == "sepsis_risk_medium"
+        assert kind(70.1) == "sepsis_risk_high"
+
     def test_high_risk_triggers_high_alert(self):
         pred = {"risk_score": 75.0, "risk_level": "HIGH", "confidence": 0.85}
         alerts = check_prediction_alerts(pred)
