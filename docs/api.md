@@ -1,0 +1,30 @@
+# REST API
+
+Moved from the root README.
+
+## REST API Endpoints
+
+```
+GET  /health                              - Service health check
+
+GET  /api/v1/vitals                       - Recent vitals (?limit=10&hours=24)
+GET  /api/v1/vitals/latest                - Most recent vital reading
+GET  /api/v1/vitals/{id}                  - Vital by ID
+POST /api/v1/vitals                       - Ingest vital (non-MQTT path)
+
+GET  /api/v1/predictions                  - Recent predictions (?limit=10&hours=24)
+GET  /api/v1/predictions/latest           - Most recent prediction
+POST /api/v1/predictions                  - Ingest prediction (non-MQTT path)
+
+GET  /api/v1/analytics/summary            - Aggregated stats (?hours=24)
+GET  /api/v1/analytics/trends             - Time-series trend (?metric=hr&hours=24)
+                                            metric: hr | bp_sys | bp_dia | o2_sat | temperature
+
+GET  /api/v1/alerts                       - List alerts (?limit=20&acknowledged=false)
+POST /api/v1/alerts/{id}/acknowledge      - Acknowledge an alert
+
+WS   /api/v1/stream                       - Real-time WebSocket stream
+```
+
+Full interactive docs: **http://localhost:8000/docs**
+
