@@ -2,8 +2,8 @@
   "contract_repo": "chaithubk/medtech-telemetry-contract",
   "pins": {
     "vitals": {
-      "tag": "v2.1.1",
-      "commit_sha": "7f71ce41544b56d70ca4c94971730cfce1331e71",
+      "tag": "v2.2.2",
+      "commit_sha": "eee3b83a42b87890d3239c7742ceef69ad6ee38f",
       "files": {"examples/vitals/vitals.example.json": "vitals.example.json"}
     },
     "predictions": {
