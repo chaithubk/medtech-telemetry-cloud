@@ -21,8 +21,13 @@ COPY requirements.txt .
 # Install Python dependencies
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy application
+# Copy application and the pinned contract (read at startup, ADR 0003)
 COPY api/ ./api/
+COPY tests/fixtures/contracts/contract-pin.json ./contracts/contract-pin.json
+
+# Declared contract; the image build passes the pinned version (CONTRACT_VERSION=3.0.0)
+ARG CONTRACT_VERSION
+LABEL org.medtech.contract.version=$CONTRACT_VERSION
 
 # Set Python path
 ENV PYTHONPATH=/app:$PYTHONPATH

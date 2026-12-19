@@ -4,13 +4,18 @@ import json
 import logging
 import threading
 import asyncio
-from typing import Optional
+import time
+from typing import Dict, Optional
 
 import paho.mqtt.client as mqtt_lib
 
 from api.config import settings
+from api.contract_compat import ACCEPT_NEWER_MINOR, REJECT, check_version
+from api.contract_pin import vitals_pin_version
 
 logger = logging.getLogger(__name__)
+
+LOG_INTERVAL_S = 60.0
 
 # Global WebSocket broadcaster (set by stream router at startup)
 _ws_broadcaster = None
@@ -29,6 +34,39 @@ class MQTTClient:
         self._client: Optional[mqtt_lib.Client] = None
         self._connected = False
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        # ADR 0003: a missing or malformed pin stops the service instead of ingesting unchecked.
+        self._vitals_pin = vitals_pin_version()
+        self.version_rejections = 0
+        self._last_logged: Dict[str, float] = {}
+
+    def _log_limited(self, level: int, key: str, message: str) -> None:
+        """First occurrence per key, then at most once a minute."""
+        now = time.monotonic()
+        if now - self._last_logged.get(key, -LOG_INTERVAL_S) >= LOG_INTERVAL_S:
+            self._last_logged[key] = now
+            logger.log(level, message)
+
+    def _version_accepted(self, payload: dict) -> bool:
+        """ADR 0003 rule for vitals; unknown newer-MINOR fields are ignored by the model."""
+        received = payload.get("version")
+        outcome = check_version(received, self._vitals_pin)
+        if outcome == REJECT:
+            self.version_rejections += 1
+            self._log_limited(
+                logging.ERROR,
+                f"reject:{received!r}",
+                f"Vital version {received!r} not accepted by pin {self._vitals_pin} "
+                "(reason=version); dropped",
+            )
+            return False
+        if outcome == ACCEPT_NEWER_MINOR:
+            self._log_limited(
+                logging.WARNING,
+                f"newer:{received}",
+                f"Vital version {received} is newer than pin {self._vitals_pin}; "
+                "unknown fields ignored",
+            )
+        return True
 
     def start(self, loop: asyncio.AbstractEventLoop):
         """Start MQTT client in a background daemon thread."""
@@ -103,6 +141,9 @@ class MQTTClient:
 
     async def _handle_vital(self, payload: dict):
         """Validate, persist, check alerts, and broadcast a vital payload."""
+        if not self._version_accepted(payload):
+            return
+
         from api.models.mqtt_payload import VitalPayload
         from api.services import database
         from api.services.alert_engine import check_vital_alerts
