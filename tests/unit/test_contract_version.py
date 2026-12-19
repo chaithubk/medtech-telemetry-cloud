@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from api.contract_compat import check_version
-from api.contract_pin import vitals_pin_version
+from api.contract_pin import pin_path, vitals_pin_version
 from api.services.mqtt_client import MQTTClient
 
 VECTORS = json.loads((Path(__file__).parent.parent / "vectors" / "version-compat.json").read_text())
@@ -18,7 +18,8 @@ def test_version_vectors(case):
 
 
 def test_pin_comes_from_the_vendored_pin():
-    assert vitals_pin_version() == "3.0.0"
+    pin = json.loads(pin_path().read_text())
+    assert vitals_pin_version() == pin["pins"]["vitals"]["tag"].lstrip("v")
 
 
 def test_missing_pin_stops_startup(monkeypatch, tmp_path):
