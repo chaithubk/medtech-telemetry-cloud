@@ -1,0 +1,132 @@
+name: Vendor Telemetry Contract
+
+on:
+  repository_dispatch:
+    types: [contract-release-published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: >
+          Contract repo tag to vendor (e.g. v2.2.2).
+          Leave blank to use the latest published tag automatically.
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      tag:
+        description: Contract repo tag to vendor.
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  vendor:
+    name: Vendor contract fixtures and open PR
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve target tag and commit SHA
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag || github.event.inputs.tag || github.event.client_payload.tag }}
+        run: |
+          TAG="${INPUT_TAG}"
+          if [ -z "${TAG}" ]; then
+            TAG=$(gh api "repos/chaithubk/medtech-telemetry-contract/tags?per_page=100" \
+              --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          fi
+          if ! echo "${TAG}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Could not resolve a SemVer target tag (got '${TAG}')."
+            exit 1
+          fi
+          # Immutable reference: the commit the tag points at.
+          COMMIT=$(gh api "repos/chaithubk/medtech-telemetry-contract/commits/${TAG}" --jq .sha)
+          if [ -z "${COMMIT}" ]; then
+            echo "::error::Could not resolve commit SHA for tag ${TAG}."
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "Vendoring contract at tag: ${TAG} (commit: ${COMMIT})"
+
+      - name: Download pinned fixtures at the target commit and update the pin
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          COMMIT="${{ steps.tag.outputs.commit }}"
+          DIR=tests/fixtures/contracts
+          BASE_URL="https://raw.githubusercontent.com/chaithubk/medtech-telemetry-contract/${COMMIT}"
+          # Each pin lists {source path in contract repo: fixture file name}.
+          jq -r '.pins[].files | to_entries[] | "\(.key) \(.value)"' "${DIR}/contract-pin.json" | sort -u |
+          while read -r SRC DEST; do
+            echo "Fetching ${SRC} -> ${DIR}/${DEST}"
+            curl -fsSL "${BASE_URL}/${SRC}" -o "${DIR}/${DEST}"
+          done
+          jq --arg tag "${TAG}" --arg sha "${COMMIT}" \
+            '.pins |= with_entries(.value.tag = $tag | .value.commit_sha = $sha)' \
+            "${DIR}/contract-pin.json" > "${DIR}/contract-pin.json.tmp"
+          mv "${DIR}/contract-pin.json.tmp" "${DIR}/contract-pin.json"
+
+      - name: Check for changes
+        id: diff
+        run: |
+          if git diff --quiet; then
+            echo "No changes - already at ${{ steps.tag.outputs.tag }}."
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create update branch and open PR
+        if: steps.diff.outputs.has_changes == 'true'
+        env:
+          # PRs opened with GITHUB_TOKEN do not start pull_request workflows, so the required
+          # CI Status check would never run. CD_PAT is the secret publisher, UI and edge use.
+          GH_TOKEN: ${{ secrets.CD_PAT || secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          COMMIT="${{ steps.tag.outputs.commit }}"
+          BRANCH="chore/vendor-telemetry-contract-${TAG}"
+
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -B "${BRANCH}"
+          git add tests/fixtures/contracts
+          git commit -m "chore: vendor telemetry contract ${TAG}" \
+                     -m "Re-vendored tests/fixtures/contracts from ${TAG} (commit ${COMMIT}) and updated contract-pin.json."
+          # Refresh the lease so a branch left by an earlier failed run is replaced.
+          git fetch origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null || true
+          git push --force-with-lease origin "${BRANCH}"
+
+          PR_BODY="## Automated contract update
+
+          Vendored fixtures from [\`chaithubk/medtech-telemetry-contract@${TAG}\`](https://github.com/chaithubk/medtech-telemetry-contract/releases/tag/${TAG}).
+
+          | Field | Value |
+          |---|---|
+          | Tag | \`${TAG}\` |
+          | Commit SHA | \`${COMMIT}\` |
+
+          ### Review checklist
+          - [ ] Review fixture diff in \`tests/fixtures/contracts/\`
+          - [ ] Review \`contract-pin.json\`
+          - [ ] Verify CI passes; payload models must accept the vendored examples
+          - [ ] If a model rejects a new example, fix the model, never the fixture"
+
+          PR_NUMBER=$(gh pr list --head "${BRANCH}" --base main --state open --json number --jq '.[0].number')
+          if [ -n "${PR_NUMBER}" ] && [ "${PR_NUMBER}" != "null" ]; then
+            echo "PR #${PR_NUMBER} already exists for ${BRANCH}; updating title/body."
+            gh pr edit "${PR_NUMBER}" --title "chore: vendor telemetry contract ${TAG}" --body "${PR_BODY}"
+          else
+            gh pr create --title "chore: vendor telemetry contract ${TAG}" --body "${PR_BODY}" \
+              --base main --head "${BRANCH}"
+          fi
+          gh pr edit "${BRANCH}" --add-label "contract-update" || true
