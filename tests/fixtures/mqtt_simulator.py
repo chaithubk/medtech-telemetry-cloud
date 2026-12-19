@@ -9,6 +9,8 @@ from typing import List, Optional
 
 import paho.mqtt.client as mqtt_lib
 
+from api.contract_pin import vitals_pin_version
+
 logger = logging.getLogger(__name__)
 
 _CONTRACTS_DIR = Path(__file__).parent / "contracts"
@@ -110,10 +112,11 @@ class MQTTSimulator:
         source: str = "simulator",
         timestamp: Optional[int] = None,
     ) -> dict:
-        """Publish a contract v2.1.1 vital reading to medtech/vitals/latest."""
+        """Publish a vital reading at the pinned contract version to medtech/vitals/latest."""
         payload = dict(_VITALS_CONTRACT_EXAMPLE)
         payload.update(
             {
+                "version": vitals_pin_version(),
                 "timestamp": timestamp or int(time.time() * 1000),
                 "hr": hr,
                 "bp_sys": bp_sys,

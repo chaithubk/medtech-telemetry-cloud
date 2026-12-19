@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Publishes changing vitals to MQTT so the dashboard updates continuously.
-# Payloads follow medtech-telemetry-contract vitals v2.1.1 (healthy scenario).
+# Payloads follow the pinned medtech-telemetry-contract vitals version (healthy scenario).
 #
 # Usage examples:
 #   bash scripts/publish_live_vitals.sh
@@ -15,6 +15,8 @@ INTERVAL="${INTERVAL:-1}"
 SOURCE="${SOURCE:-live-sim}"
 PATIENT_ID="${PATIENT_ID:-P001}"
 COUNT="${COUNT:-0}"
+# Payload version = the pinned contract version, so the ingest version rule (ADR 0003) accepts it.
+CONTRACT_VERSION="${CONTRACT_VERSION:-$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['pins']['vitals']['tag'].lstrip('v'))" "$(dirname "$0")/../tests/fixtures/contracts/contract-pin.json")}"
 
 if ! command -v mosquitto_pub >/dev/null 2>&1; then
   echo "Error: mosquitto_pub not found. Install mosquitto-clients first." >&2
@@ -46,8 +48,8 @@ while true; do
   o2_sat="$(awk "BEGIN { printf \"%.1f\", ${o2_tenths}/10 }")"
   temperature="$(awk "BEGIN { printf \"%.1f\", ${temp_tenths}/10 }")"
 
-  payload=$(printf '{"version":"2.1.1","patient_id":"%s","scenario":"healthy","scenario_stage":"healthy","timestamp":%s,"hr":%s,"bp_sys":%s,"bp_dia":%s,"o2_sat":%s,"temperature":%s,"respiratory_rate":%s,"wbc":7.5,"lactate":1.0,"creatinine":0.9,"altered_mentation":false,"sirs_score":0,"qsofa_score":0,"sepsis_stage":"none","sepsis_onset_ts":null,"quality":"%s","source":"%s"}' \
-    "$PATIENT_ID" "$ts" "$hr" "$bp_sys" "$bp_dia" "$o2_sat" "$temperature" "$rr" "$quality" "$SOURCE")
+  payload=$(printf '{"version":"%s","patient_id":"%s","scenario":"healthy","scenario_stage":"healthy","timestamp":%s,"hr":%s,"bp_sys":%s,"bp_dia":%s,"o2_sat":%s,"temperature":%s,"respiratory_rate":%s,"wbc":7.5,"lactate":1.0,"creatinine":0.9,"altered_mentation":false,"sirs_score":0,"qsofa_score":0,"sepsis_stage":"none","sepsis_onset_ts":null,"quality":"%s","source":"%s"}' \
+    "$CONTRACT_VERSION" "$PATIENT_ID" "$ts" "$hr" "$bp_sys" "$bp_dia" "$o2_sat" "$temperature" "$rr" "$quality" "$SOURCE")
 
   mosquitto_pub -h "$HOST" -p "$PORT" -t "$TOPIC" -m "$payload"
   sent=$((sent + 1))

@@ -14,6 +14,7 @@ class TestHandleVitalShortCircuit:
 
         client = MQTTClient()
         payload = {
+            "version": "3.0.0",
             "timestamp": 1_000_000,
             "hr": 75.0,
             "bp_sys": 120.0,
@@ -42,6 +43,7 @@ class TestHandleVitalShortCircuit:
 
         client = MQTTClient()
         payload = {
+            "version": "3.0.0",
             "timestamp": 1_000_000,
             "hr": 75.0,
             "bp_sys": 120.0,
@@ -70,6 +72,7 @@ class TestHandleVitalShortCircuit:
 
         client = MQTTClient()
         payload = {
+            "version": "3.0.0",
             "timestamp": 1_000_000,
             "hr": 75.0,
             "bp_sys": 120.0,
