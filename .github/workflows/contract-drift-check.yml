@@ -1,0 +1,75 @@
+name: Contract Drift Check
+
+on:
+  repository_dispatch:
+    types: [contract-release-published]
+  schedule:
+    # Fallback only; primary trigger is release-driven dispatch
+    - cron: '0 8 * * 1'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  resolve:
+    name: Resolve target contract tag
+    runs-on: ubuntu-latest
+    outputs:
+      drift: ${{ steps.compare.outputs.drift }}
+      target: ${{ steps.target.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch latest tag from contract repo
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LATEST=$(gh api "repos/chaithubk/medtech-telemetry-contract/tags?per_page=100" \
+            --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [ -z "${LATEST}" ]; then
+            echo "::error::Could not fetch tags from chaithubk/medtech-telemetry-contract."
+            exit 1
+          fi
+          echo "latest=${LATEST}" >> "$GITHUB_OUTPUT"
+          echo "Latest contract tag: ${LATEST}"
+
+      - name: Resolve target tag (dispatch first, otherwise latest)
+        id: target
+        env:
+          DISPATCH_TAG: ${{ github.event.client_payload.tag }}
+          LATEST: ${{ steps.latest.outputs.latest }}
+        run: |
+          if [ -n "${DISPATCH_TAG}" ]; then
+            echo "tag=${DISPATCH_TAG}" >> "$GITHUB_OUTPUT"
+            echo "Using release-dispatch target tag: ${DISPATCH_TAG}"
+          else
+            echo "tag=${LATEST}" >> "$GITHUB_OUTPUT"
+            echo "Using latest tag from API: ${LATEST}"
+          fi
+
+      - name: Compare pins with target
+        id: compare
+        env:
+          TARGET: ${{ steps.target.outputs.tag }}
+        run: |
+          # Every pin in contract-pin.json must sit at the target tag.
+          DRIFT=false
+          for NAME in $(jq -r '.pins | keys[]' tests/fixtures/contracts/contract-pin.json); do
+            PINNED=$(jq -r --arg n "${NAME}" '.pins[$n].tag' tests/fixtures/contracts/contract-pin.json)
+            echo "${NAME}: pinned ${PINNED}, target ${TARGET}"
+            if [ "${PINNED}" != "${TARGET}" ]; then DRIFT=true; fi
+          done
+          echo "drift=${DRIFT}" >> "$GITHUB_OUTPUT"
+
+  auto-vendor:
+    name: Auto-create contract update PR
+    needs: resolve
+    if: needs.resolve.outputs.drift == 'true'
+    uses: ./.github/workflows/vendor-telemetry-contract.yml
+    with:
+      tag: ${{ needs.resolve.outputs.target }}
+    secrets: inherit
