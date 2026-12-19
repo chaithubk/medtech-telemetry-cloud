@@ -2,10 +2,27 @@
 
 from typing import Optional
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Vitals contract v2.1.1 (chaithubk/medtech-telemetry-contract, schemas/vitals/vitals.schema.json)
 VALID_QUALITY = {"good", "degraded", "poor"}
+
+# Physiological plausibility limits, inclusive (field: (min, max)). Reject only values that cannot
+# be a real measurement. Source of truth: medtech-telemetry-contract
+# docs/adr/0002-vitals-validity-ranges.md; keep in step with it and with edge-analytics.
+VITAL_RANGES = {
+    "hr": (20.0, 300.0),
+    "bp_sys": (30.0, 300.0),
+    "bp_dia": (10.0, 200.0),
+    "o2_sat": (30.0, 100.0),
+    "temperature": (25.0, 45.0),
+    "respiratory_rate": (2.0, 80.0),
+    "wbc": (0.1, 500.0),
+    "lactate": (0.1, 30.0),
+    "creatinine": (0.1, 30.0),
+    "sirs_score": (0.0, 4.0),
+    "qsofa_score": (0.0, 3.0),
+}
 
 # Risk tiers emitted by medtech-edge-analytics (src/inference/sepsis_scorer.py::_classify_risk)
 VALID_RISK_LEVELS = {"LOW", "MODERATE", "HIGH"}
@@ -44,19 +61,23 @@ class VitalPayload(BaseModel):
             raise ValueError(f"quality must be one of {sorted(VALID_QUALITY)}")
         return v
 
-    @field_validator("hr")
+    @model_validator(mode="before")
     @classmethod
-    def hr_range(cls, v: Optional[float]) -> Optional[float]:
-        if v is not None and not (0 < v < 300):
-            raise ValueError("hr must be between 0 and 300")
-        return v
-
-    @field_validator("o2_sat")
-    @classmethod
-    def o2_sat_range(cls, v: Optional[float]) -> Optional[float]:
-        if v is not None and not (0 <= v <= 100):
-            raise ValueError("o2_sat must be between 0 and 100")
-        return v
+    def vitals_in_plausible_range(cls, data):
+        """Apply the shared limits to every contract vital, including fields not stored here."""
+        if not isinstance(data, dict):
+            return data
+        for field, (lo, hi) in VITAL_RANGES.items():
+            raw = data.get(field)
+            if raw is None or isinstance(raw, bool):
+                continue
+            try:
+                value = float(raw)
+            except (TypeError, ValueError):
+                continue  # type errors are reported by the field's own validation
+            if not (lo <= value <= hi):
+                raise ValueError(f"{field} out of range [{lo}, {hi}]: {raw}")
+        return data
 
 
 class PredictionPayload(BaseModel):
