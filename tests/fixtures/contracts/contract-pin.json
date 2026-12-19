@@ -4,11 +4,13 @@
     "vitals": {
       "tag": "v2.2.2",
       "commit_sha": "eee3b83a42b87890d3239c7742ceef69ad6ee38f",
-      "files": {"examples/vitals/vitals.example.json": "vitals.example.json"}
+      "files": {
+        "examples/vitals/vitals.example.json": "vitals.example.json"
+      }
     },
     "predictions": {
-      "tag": "v2.2.0",
-      "commit_sha": "57ff166a87b8a4b4ca10211a38a2aec0c38c2e15",
+      "tag": "v2.2.2",
+      "commit_sha": "eee3b83a42b87890d3239c7742ceef69ad6ee38f",
       "files": {
         "examples/predictions/predictions.example.json": "prediction.example.json",
         "schemas/predictions/predictions.schema.json": "predictions.schema.json"
