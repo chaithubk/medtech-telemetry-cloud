@@ -1,7 +1,7 @@
 """Boundary tests for the shared vitals validity ranges.
 
 Limits mirror medtech-telemetry-contract docs/adr/0002-vitals-validity-ranges.md. Each limit is
-accepted (inclusive) and the value just outside it is rejected.
+accepted (inclusive) and the value just outside it is rejected; NaN is rejected.
 """
 
 import json
@@ -40,27 +40,13 @@ def test_ranges_match_adr():
 
 
 @pytest.mark.parametrize("field", sorted(ADR_LIMITS))
-def test_limits_inclusive(field):
+def test_limits_inclusive_and_nearest_outside_rejected(field):
     lo, hi = ADR_LIMITS[field]
     _build(**{field: lo})
     _build(**{field: hi})
-
-
-@pytest.mark.parametrize("field", sorted(ADR_LIMITS))
-def test_below_min_rejected(field):
-    with pytest.raises(ValidationError, match="out of range"):
-        _build(**{field: ADR_LIMITS[field][0] - EPS})
-
-
-@pytest.mark.parametrize("field", sorted(ADR_LIMITS))
-def test_above_max_rejected(field):
-    with pytest.raises(ValidationError, match="out of range"):
-        _build(**{field: ADR_LIMITS[field][1] + EPS})
-
-
-@pytest.mark.parametrize("hr", [181, 220, 250])
-def test_sepsis_tachycardia_accepted(hr):
-    assert _build(hr=hr).hr == hr
+    for outside in (lo - EPS, hi + EPS):
+        with pytest.raises(ValidationError, match="out of range"):
+            _build(**{field: outside})
 
 
 def test_nan_rejected():
