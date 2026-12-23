@@ -70,3 +70,7 @@ Thumbs.db
 # IDE settings
 .env.*.swp
 .vscode/settings.json
+
+# Device login and broker key created by scripts/deploy.sh --device
+device-access/
+.device-access.*/

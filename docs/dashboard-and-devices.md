@@ -41,7 +41,13 @@ Optional environment variables:
 
 ## Integration with Devices
 
-### Publish from QEMU / any host
+### The device image (medtech-device-os)
+
+Deploy with `scripts/deploy.sh --device` and connect the device once: [release and deploy](release-and-deploy.md#with-a-device-qemu-on-the-same-machine).
+
+### Publish by hand from any host
+
+Works with the development stack and a plain deploy, whose broker is anonymous.
 
 ```bash
 # Publish a vital reading
