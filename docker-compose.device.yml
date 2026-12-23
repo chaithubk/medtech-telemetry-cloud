@@ -1,0 +1,14 @@
+# Used by scripts/deploy.sh --device. The cloud's own broker takes telemetry from one
+# medtech-device-os device over TLS with a login, and nothing else can publish to it.
+services:
+  mqtt:
+    # Loopback only: a QEMU guest reaches this host's loopback as 10.0.2.2.
+    ports: !override
+      - "127.0.0.1:8883:8883"
+    volumes:
+      - ./config/mosquitto-device.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./config/mosquitto-device.acl:/mosquitto/config/device.acl:ro
+      - ./config/mosquitto-reader.acl:/mosquitto/config/reader.acl:ro
+      - ./device-access/server.key:/mosquitto/config/server.key:ro
+      - ./device-access/server.crt:/mosquitto/config/server.crt:ro
+      - ./device-access/passwd:/mosquitto/config/passwd:ro

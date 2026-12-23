@@ -240,6 +240,9 @@ jobs:
       - name: Receive telemetry from the platform stack
         run: bash tests/deploy/test_platform_flow.sh medtech-telemetry-cloud:candidate medtech-platform/docker-compose.yml
 
+      - name: Receive telemetry from an enrolled device
+        run: bash tests/deploy/test_device_flow.sh medtech-telemetry-cloud:candidate
+
   # Aggregate gate: the single required check for branch rulesets. Lists every
   # job in this workflow; skipped jobs count as passed, failed/cancelled do not.
   ci-status:

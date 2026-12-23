@@ -1,0 +1,3 @@
+# Anonymous clients on the Compose network (the API and the health check).
+topic read medtech/#
+topic read $SYS/#
