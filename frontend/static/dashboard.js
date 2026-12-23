@@ -9,6 +9,18 @@ let hrChart = null;
 let o2Chart = null;
 let reconnectTimer = null;
 
+// Three missed samples at the 10 s publisher interval.
+const STALE_AFTER_MS = 30_000;
+const MAX_LIVE_ALERTS = 50;
+
+// Latest reading of each kind: { data, receivedAt } or null.
+let shownVital = null;
+let shownPrediction = null;
+let clockOffsetMs = 0;       // server clock minus browser clock
+let liveAlerts = [];         // from the stream, not yet seen in the stored list
+let storedAlerts = [];
+let alertListFailed = false;
+
 // ── Chart initialisation ──────────────────────────────────────────
 function initCharts() {
     const baseOptions = {
@@ -66,33 +78,93 @@ function pushToChart(chart, timestamp, value) {
 }
 
 // ── Data display ──────────────────────────────────────────────────
+function setText(id, text) { document.getElementById(id).textContent = text; }
+
+function fixed(value, digits) { return value != null ? value.toFixed(digits) : '---'; }
+
+/** Keep a reading. A repeat of the shown sample must not look like a new one. */
+function accept(shown, data) {
+    const repeat = shown && shown.data.timestamp === data.timestamp
+        && (shown.data.patient_id ?? null) === (data.patient_id ?? null);
+    return repeat ? shown : { data, receivedAt: performance.now() };
+}
+
+/** Time since the sample was taken, and at least the time since it arrived here. */
+function ageMs(shown, sampledAt) {
+    const sinceSample = Date.now() + clockOffsetMs - sampledAt;
+    return Math.max(sinceSample, performance.now() - shown.receivedAt);
+}
+
+function formatAge(ms) {
+    const s = Math.floor(ms / 1000);
+    if (s < 120) return `${s} s`;
+    if (s < 7200) return `${Math.floor(s / 60)} min`;
+    return `${Math.floor(s / 3600)} h`;
+}
+
 function displayVital(vital) {
-    if (vital.hr != null)
-        document.getElementById('hrValue').textContent = vital.hr.toFixed(0);
-    if (vital.bp_sys != null && vital.bp_dia != null)
-        document.getElementById('bpValue').textContent =
-            `${vital.bp_sys.toFixed(0)}/${vital.bp_dia.toFixed(0)}`;
-    if (vital.o2_sat != null)
-        document.getElementById('o2Value').textContent = vital.o2_sat.toFixed(1);
-    if (vital.temperature != null)
-        document.getElementById('tempValue').textContent = vital.temperature.toFixed(1);
-    if (vital.timestamp != null) {
+    const next = accept(shownVital, vital);
+    if (next !== shownVital) {
+        shownVital = next;
+        setText('hrValue', fixed(vital.hr, 0));
+        setText('bpValue', `${fixed(vital.bp_sys, 0)}/${fixed(vital.bp_dia, 0)}`);
+        setText('o2Value', fixed(vital.o2_sat, 1));
+        setText('tempValue', fixed(vital.temperature, 1));
+        setText('patientId', vital.patient_id || 'Unknown');
         pushToChart(hrChart, vital.timestamp, vital.hr);
         pushToChart(o2Chart, vital.timestamp, vital.o2_sat);
     }
-    document.getElementById('lastUpdate').textContent =
-        `Updated: ${new Date().toLocaleTimeString()}`;
+    renderFreshness();
 }
 
 function displayPrediction(pred) {
-    const level = pred.risk_level || 'UNKNOWN';
+    shownPrediction = accept(shownPrediction, pred);
+    renderFreshness();
+}
+
+/** Runs every second: data turns stale without any message saying so. */
+function renderFreshness() {
+    let stale = true;
+    if (shownVital) {
+        const age = ageMs(shownVital, shownVital.data.timestamp);
+        stale = age > STALE_AFTER_MS;
+        const time = new Date(shownVital.data.timestamp).toLocaleTimeString();
+        setText('lastUpdate', `${stale ? '⚠ Stale data. ' : ''}Sampled ${time}, ${formatAge(age)} ago`);
+    }
+    document.body.classList.toggle('stale', stale);
+    renderPrediction();
+}
+
+/** Why the latest prediction must not be shown, or '' if it may be. */
+function predictionHiddenReason() {
+    if (!shownPrediction) return 'No prediction';
+    const pred = shownPrediction.data;
+    if (ageMs(shownPrediction, pred.vitals_timestamp ?? pred.timestamp) > STALE_AFTER_MS) {
+        return 'Prediction is stale';
+    }
+    if (!shownVital || (pred.patient_id ?? null) !== (shownVital.data.patient_id ?? null)) {
+        return 'No prediction for this patient';
+    }
+    return '';
+}
+
+function renderPrediction() {
+    const hidden = predictionHiddenReason();
     const card = document.getElementById('riskCard');
+    if (hidden) {
+        card.className = 'card risk-card';
+        setText('riskLevel', '---');
+        setText('riskScore', hidden);
+        setText('riskConfidence', '');
+        return;
+    }
+    const pred = shownPrediction.data;
+    const level = pred.risk_level || 'UNKNOWN';
     card.className = `card risk-card risk-${level}`;
-    document.getElementById('riskLevel').textContent = level;
-    document.getElementById('riskScore').textContent =
-        `Score: ${pred.risk_score != null ? pred.risk_score.toFixed(1) : '---'}`;
-    document.getElementById('riskConfidence').textContent =
-        `Confidence: ${pred.confidence != null ? (pred.confidence * 100).toFixed(0) + '%' : '---'}`;
+    setText('riskLevel', level);
+    setText('riskScore', `Score: ${fixed(pred.risk_score, 1)}`);
+    setText('riskConfidence',
+        `Confidence: ${pred.confidence != null ? (pred.confidence * 100).toFixed(0) + '%' : '---'}`);
 }
 
 // ── WebSocket ─────────────────────────────────────────────────────
@@ -118,6 +190,7 @@ function connectWebSocket() {
             const msg = JSON.parse(event.data);
             if (msg.type === 'vital') displayVital(msg.data);
             else if (msg.type === 'prediction') displayPrediction(msg.data);
+            else if (msg.type === 'alert') addLiveAlert(msg.data);
         } catch (e) { console.error('WS parse error:', e); }
     };
 
@@ -139,43 +212,88 @@ function scheduleReconnect() {
 }
 
 // ── REST API calls ────────────────────────────────────────────────
+/** fetch() that also learns the server clock, so a wrong browser clock cannot hide old data. */
+async function apiFetch(url, options) {
+    const res = await fetch(url, options);
+    const serverTime = Date.parse(res.headers.get('Date'));
+    if (!Number.isNaN(serverTime)) clockOffsetMs = serverTime - Date.now();
+    return res;
+}
+
 async function loadLatestData() {
     try {
         const [vRes, pRes] = await Promise.all([
-            fetch(`${API_BASE}/vitals/latest`),
-            fetch(`${API_BASE}/predictions/latest`)
+            apiFetch(`${API_BASE}/vitals/latest`),
+            apiFetch(`${API_BASE}/predictions/latest`)
         ]);
-        if (vRes.ok) displayVital(await vRes.json());
-        if (pRes.ok) displayPrediction(await pRes.json());
+        // The stream is authoritative while it is open; this only fills the gaps.
+        const streaming = wsConnection && wsConnection.readyState === WebSocket.OPEN;
+        if (vRes.ok && !(streaming && shownVital)) displayVital(await vRes.json());
+        if (pRes.ok && !(streaming && shownPrediction)) displayPrediction(await pRes.json());
     } catch (e) { /* ignore – WebSocket is primary */ }
+}
+
+function sameAlert(a, b) {
+    return a.alert_type === b.alert_type && a.patient_id === b.patient_id
+        && a.sample_timestamp === b.sample_timestamp;
+}
+
+/** Show an alert as soon as it is raised; the stored list may lag or be unavailable. */
+function addLiveAlert(alert) {
+    if (liveAlerts.concat(storedAlerts).some(a => sameAlert(a, alert))) return;
+    liveAlerts = [alert, ...liveAlerts].slice(0, MAX_LIVE_ALERTS);
+    renderAlerts();
+    setTimeout(loadAlerts, 1_500);  // normally stored by then
 }
 
 async function loadAlerts() {
     try {
-        const res = await fetch(`${API_BASE}/alerts?acknowledged=false&limit=10`);
-        if (!res.ok) return;
-        const alerts = await res.json();
-        document.getElementById('alertCount').textContent = alerts.length;
-        const container = document.getElementById('alertsList');
-        if (alerts.length === 0) { container.textContent = 'No active alerts'; return; }
-        container.innerHTML = '';
-        alerts.forEach(a => {
-            const div = document.createElement('div');
-            div.className = `alert-item severity-${a.severity}`;
+        const res = await apiFetch(`${API_BASE}/alerts?acknowledged=false&limit=10`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        storedAlerts = await res.json();
+        liveAlerts = liveAlerts.filter(live => !storedAlerts.some(a => sameAlert(a, live)));
+        alertListFailed = false;
+    } catch (e) {
+        alertListFailed = true;
+    }
+    renderAlerts();
+}
 
-            const span = document.createElement('span');
-            span.textContent = a.message;  // textContent prevents XSS
+function alertItem(alert, note, buttonText, onClick) {
+    const div = document.createElement('div');
+    div.className = `alert-item severity-${alert.severity}`;
 
-            const btn = document.createElement('button');
-            btn.className = 'btn-ack';
-            btn.textContent = 'Ack';
-            btn.addEventListener('click', () => acknowledgeAlert(a.id));
+    const span = document.createElement('span');
+    const patient = alert.patient_id ? `${alert.patient_id}: ` : '';
+    span.textContent = `${patient}${alert.message}${note}`;  // textContent prevents XSS
 
-            div.appendChild(span);
-            div.appendChild(btn);
-            container.appendChild(div);
-        });
-    } catch (e) { /* ignore */ }
+    const btn = document.createElement('button');
+    btn.className = 'btn-ack';
+    btn.textContent = buttonText;
+    btn.addEventListener('click', onClick);
+
+    div.appendChild(span);
+    div.appendChild(btn);
+    return div;
+}
+
+function renderAlerts() {
+    setText('alertCount', liveAlerts.length + storedAlerts.length);
+    const container = document.getElementById('alertsList');
+    container.textContent = '';
+    if (alertListFailed) {
+        const warning = document.createElement('div');
+        warning.textContent = '⚠ Stored alerts are unavailable';
+        container.appendChild(warning);
+    } else if (liveAlerts.length + storedAlerts.length === 0) {
+        container.textContent = 'No active alerts';
+    }
+    liveAlerts.forEach(a => container.appendChild(alertItem(a, ' (not stored yet)', 'Dismiss', () => {
+        liveAlerts = liveAlerts.filter(other => other !== a);
+        renderAlerts();
+    })));
+    storedAlerts.forEach(a => container.appendChild(
+        alertItem(a, '', 'Ack', () => acknowledgeAlert(a.id))));
 }
 
 async function acknowledgeAlert(id) {
@@ -183,18 +301,27 @@ async function acknowledgeAlert(id) {
     loadAlerts();
 }
 
+function showDependency(id, state) {
+    const element = document.getElementById(id);
+    element.textContent = state === 'connected' ? '✓ Connected' : state ? '✗ Disconnected' : 'Unknown';
+    element.style.color = state === 'connected' ? '#4ade80' : state ? '#f87171' : 'gray';
+}
+
 async function loadSystemStatus() {
+    let health = {};
+    let ok = false;
     try {
-        const res = await fetch('/health');
-        const ok = res.ok;
-        document.getElementById('apiStatus').textContent = ok ? '✓ Running' : '✗ Error';
-        document.getElementById('apiStatus').style.color = ok ? '#4ade80' : '#f87171';
-        document.getElementById('mqttStatus').textContent = ok ? '✓ Connected' : '✗ Unknown';
-        document.getElementById('mqttStatus').style.color = ok ? '#4ade80' : '#f87171';
+        const res = await apiFetch('/health');
+        ok = res.ok;
+        if (ok) health = await res.json();
     } catch (e) {
-        document.getElementById('apiStatus').textContent = '✗ Offline';
-        document.getElementById('apiStatus').style.color = '#f87171';
+        ok = false;
     }
+    const api = document.getElementById('apiStatus');
+    api.textContent = ok ? '✓ Running' : '✗ Offline';
+    api.style.color = ok ? '#4ade80' : '#f87171';
+    showDependency('mqttStatus', health.mqtt);
+    showDependency('dbStatus', health.database);
 }
 
 async function refreshCharts() {
@@ -230,6 +357,7 @@ window.addEventListener('load', () => {
     refreshCharts();
 
     // Periodic REST fallback & alert polling
+    _intervals.push(setInterval(renderFreshness, 1_000));
     _intervals.push(setInterval(loadLatestData, 30_000));
     _intervals.push(setInterval(loadAlerts, 15_000));
     _intervals.push(setInterval(loadSystemStatus, 30_000));
