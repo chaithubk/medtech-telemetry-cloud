@@ -2,13 +2,23 @@
 # Deploy a released version on this machine: back up PostgreSQL, start the
 # released image, check that it receives and stores telemetry.
 #
-#   git checkout v2.0.0 && scripts/deploy.sh
+#   git checkout v2.0.0 && scripts/deploy.sh [--platform]
+#
+# --platform reads vitals and predictions from a medtech-platform stack running on
+# this machine instead of the cloud's own broker.
 #
 # The dashboard and the service config come from the checkout, so the checkout
 # must be the release tag. CLOUD_IMAGE=<image> deploys another image from any
 # checkout, without pulling it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+files=(-f docker-compose.yml -f docker-compose.deploy.yml)
+case "${1:-}" in
+  "") ;;
+  --platform) files+=(-f docker-compose.platform.yml) ;;
+  *) echo "usage: scripts/deploy.sh [--platform]" >&2; exit 2 ;;
+esac
 
 if [[ -n "${CLOUD_IMAGE:-}" ]]; then
   version="${CLOUD_IMAGE##*:}"
@@ -27,7 +37,7 @@ else
 fi
 export CLOUD_IMAGE
 
-compose() { docker compose -f docker-compose.yml -f docker-compose.deploy.yml "$@"; }
+compose() { docker compose "${files[@]}" "$@"; }
 
 if [[ "$pull" == true ]]; then
   compose pull api

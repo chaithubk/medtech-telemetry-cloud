@@ -230,6 +230,16 @@ jobs:
       - name: Deploy, redeploy and restore
         run: bash tests/deploy/test_deploy.sh medtech-telemetry-cloud:candidate
 
+      - name: Check out medtech-platform
+        uses: actions/checkout@v4
+        with:
+          repository: chaithubk/medtech-platform
+          ref: v2.6.0
+          path: medtech-platform
+
+      - name: Receive telemetry from the platform stack
+        run: bash tests/deploy/test_platform_flow.sh medtech-telemetry-cloud:candidate medtech-platform/docker-compose.yml
+
   # Aggregate gate: the single required check for branch rulesets. Lists every
   # job in this workflow; skipped jobs count as passed, failed/cancelled do not.
   ci-status:
