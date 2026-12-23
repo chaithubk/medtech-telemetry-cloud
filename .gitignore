@@ -49,6 +49,7 @@ htmlcov/
 *.sqlite
 *.sqlite3
 .env.db
+backups/
 
 # Logs
 logs/

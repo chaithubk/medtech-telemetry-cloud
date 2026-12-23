@@ -214,12 +214,28 @@ jobs:
         if: always()
         run: docker compose down
 
+  # ── 6. Local deploy: upgrade, backup and restore ───────────────────
+  deploy-test:
+    name: Deploy Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build candidate image
+        run: docker build -t medtech-telemetry-cloud:candidate -f Dockerfile.api .
+
+      - name: Deploy, redeploy and restore
+        run: bash tests/deploy/test_deploy.sh medtech-telemetry-cloud:candidate
+
   # Aggregate gate: the single required check for branch rulesets. Lists every
   # job in this workflow; skipped jobs count as passed, failed/cancelled do not.
   ci-status:
     name: CI Status
     if: always()
-    needs: [code-quality, unit-tests, integration-tests, docker-build, e2e-simulator]
+    needs: [code-quality, unit-tests, integration-tests, docker-build, e2e-simulator, deploy-test]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}

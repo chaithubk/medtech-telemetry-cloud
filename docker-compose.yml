@@ -33,7 +33,7 @@ services:
     hostname: postgres
     environment:
       POSTGRES_USER: medtech
-      POSTGRES_PASSWORD: medtech123
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-medtech123}
       POSTGRES_DB: telemetry
       TZ: UTC
     ports:
@@ -106,7 +106,7 @@ services:
       MQTT_BROKER: mqtt
       MQTT_PORT: 1883
       POSTGRES_USER: medtech
-      POSTGRES_PASSWORD: medtech123
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-medtech123}
       POSTGRES_DB: telemetry
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
