@@ -38,6 +38,16 @@ class TestHealthEndpoint:
         assert data["message"]
 
 
+class TestStorageErrors:
+    @patch("api.routes.vitals.database.insert_vital", new_callable=AsyncMock)
+    def test_failed_write_is_not_reported_as_duplicate(self, mock_db, client):
+        from api.services.database import StorageUnavailable
+
+        mock_db.side_effect = StorageUnavailable("OperationalError")
+        response = client.post("/api/v1/vitals", json={"timestamp": 1})
+        assert response.status_code == 503
+
+
 class TestVitalsEndpoints:
     @patch("api.routes.vitals.database.get_vitals", new_callable=AsyncMock)
     def test_get_vitals_returns_list(self, mock_db, client):

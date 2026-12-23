@@ -9,18 +9,22 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from api.services import database as db
+from api.services.alert_engine import check_vital_alerts
 
 _SCHEMA = [
-    """CREATE TABLE vitals (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp BIGINT NOT NULL UNIQUE,
+    """CREATE TABLE vitals (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp BIGINT NOT NULL,
        patient_id VARCHAR(64), hr FLOAT, bp_sys FLOAT, bp_dia FLOAT, o2_sat FLOAT,
        temperature FLOAT, quality VARCHAR(16), source VARCHAR(255))""",
-    """CREATE TABLE predictions (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp BIGINT NOT NULL UNIQUE,
-       risk_score FLOAT NOT NULL, risk_level VARCHAR(50) NOT NULL, confidence FLOAT NOT NULL,
+    """CREATE TABLE predictions (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp BIGINT NOT NULL,
+       patient_id VARCHAR(64), vitals_timestamp BIGINT, risk_score FLOAT NOT NULL, risk_level VARCHAR(50) NOT NULL, confidence FLOAT NOT NULL,
        model_latency_ms FLOAT)""",
     """CREATE TABLE alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, vital_id INT, prediction_id INT,
+       patient_id TEXT, sample_timestamp BIGINT,
        alert_type VARCHAR(100) NOT NULL, message TEXT, severity VARCHAR(50),
        acknowledged BOOLEAN DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
        acknowledged_at TIMESTAMP)""",
+    "CREATE UNIQUE INDEX uv ON vitals (COALESCE(patient_id, ''), timestamp)",
+    "CREATE UNIQUE INDEX up ON predictions (COALESCE(patient_id, ''), timestamp)",
 ]
 
 
@@ -121,8 +125,10 @@ async def test_alert_lifecycle(sqlite_db):
 
 
 async def test_write_errors_roll_back(sqlite_db):
-    assert await db.insert_alert({"vital_id": None}) is None
-    assert await db.insert_prediction({"timestamp": 1}) is None
+    with pytest.raises(db.StorageError):
+        await db.insert_alert({"vital_id": None})
+    with pytest.raises(db.StorageError):
+        await db.insert_prediction({"timestamp": 1})
     with sqlite_db.begin() as conn:
         conn.execute(text("DROP TABLE alerts"))
     assert await db.acknowledge_alert(1) is False
@@ -167,3 +173,33 @@ async def test_is_available(sqlite_db, monkeypatch):
     broken.connect.side_effect = RuntimeError("down")
     monkeypatch.setattr(db, "engine", broken)
     assert await db.is_available() is False
+
+
+async def test_two_patients_can_share_a_timestamp(sqlite_db):
+    for insert, row in ((db.insert_vital, _vital(5)), (db.insert_prediction, _prediction(5))):
+        assert await insert({**row, "patient_id": "A"})
+        assert await insert({**row, "patient_id": "B"})
+        assert await insert({**row, "patient_id": "B"}) is None
+    assert (await db.get_latest_prediction())["patient_id"] in ("A", "B")
+
+
+async def test_prediction_keeps_its_patient_and_vitals_timestamp(sqlite_db):
+    await db.insert_prediction({**_prediction(5), "patient_id": "A", "vitals_timestamp": 4})
+    stored = await db.get_latest_prediction()
+    assert (stored["patient_id"], stored["vitals_timestamp"]) == ("A", 4)
+
+
+async def test_reading_and_alerts_are_stored_together_and_once(sqlite_db):
+    vital = {**_vital(5, hr=130.0), "patient_id": "A"}
+    alerts = check_vital_alerts(vital)
+    row_id = await db.insert_vital(vital, alerts)
+    assert await db.insert_vital(vital, alerts) is None  # redelivery
+    (alert,) = await db.get_alerts()
+    assert alert["vital_id"] == row_id
+    assert (alert["patient_id"], alert["sample_timestamp"]) == ("A", 5)
+
+
+async def test_reading_is_not_kept_without_its_alert(sqlite_db):
+    with pytest.raises(db.StorageError):
+        await db.insert_vital(_vital(5), [{"alert_type": None}])
+    assert await db.get_latest_vital() is None

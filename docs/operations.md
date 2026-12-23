@@ -28,6 +28,12 @@ docker exec telemetry-redis redis-cli ping
 docker compose ps
 ```
 
+## Storage and database upgrades
+
+- Readings and alerts reach the dashboard first and are then written to PostgreSQL in order. If PostgreSQL is down, up to 20,000 readings wait in memory and are written when it returns. `storage_backlog` in `/health` shows how many are waiting; a restart of the API loses them.
+- If PostgreSQL refuses a reading, the alerts it raised are stored without it (`vital_id` or `prediction_id` is empty).
+- `config/init.sql` only runs on a new volume. The API upgrades an older database at startup with `api/services/schema_upgrade.sql`. Back up the volume first: an older API version cannot write to the upgraded schema.
+
 ## Verify End-to-End
 
 ```bash

@@ -38,6 +38,7 @@ class HealthResponse(BaseModel):
     message: str
     mqtt: str
     database: str
+    storage_backlog: int = 0
 
 
 class Analytics(BaseModel):

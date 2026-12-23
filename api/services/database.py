@@ -1,8 +1,10 @@
 """Database operations for PostgreSQL and InfluxDB."""
 
 import logging
-from typing import Optional, List
+from pathlib import Path
+from typing import Callable, List, Optional, Sequence
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.orm import sessionmaker
 from influxdb_client import InfluxDBClient, Point
 from influxdb_client.client.write_api import SYNCHRONOUS
@@ -18,11 +20,15 @@ _VALID_TREND_METRICS = frozenset({"hr", "bp_sys", "bp_dia", "o2_sat", "temperatu
 
 # Shorter than the container health check timeout
 PING_TIMEOUT_S = 2.0
+# Longest an InfluxDB write may hold up the next PostgreSQL write
+INFLUX_TIMEOUT_MS = 3000
+_SCHEMA_UPGRADE = Path(__file__).with_name("schema_upgrade.sql")
 
 # PostgreSQL setup
 engine = create_engine(
     settings.DATABASE_URL,
     pool_pre_ping=True,
+    hide_parameters=True,  # keep patient data out of error logs
     pool_size=5,
     max_overflow=10,
     connect_args={"connect_timeout": 10},
@@ -42,6 +48,7 @@ def get_influx_client() -> InfluxDBClient:
             url=settings.INFLUXDB_URL,
             token=settings.INFLUXDB_TOKEN,
             org=settings.INFLUXDB_ORG,
+            timeout=INFLUX_TIMEOUT_MS,
         )
         _influx_write_api = _influx_client.write_api(write_options=SYNCHRONOUS)
         _influx_query_api = _influx_client.query_api()
@@ -63,52 +70,109 @@ async def is_available() -> bool:
         return False
 
 
-def _insert_vital_sync(data: dict) -> Optional[int]:
-    """Insert vital into PostgreSQL (synchronous)."""
-    with SessionLocal() as session:
-        try:
-            result = session.execute(
-                text(
-                    """
-                    INSERT INTO vitals (timestamp, patient_id, hr, bp_sys, bp_dia, o2_sat, temperature, quality, source)
-                    VALUES (:timestamp, :patient_id, :hr, :bp_sys, :bp_dia, :o2_sat, :temperature, :quality, :source)
-                    ON CONFLICT (timestamp) DO NOTHING
-                    RETURNING id
-                """
-                ),
-                {"patient_id": None, **data},
-            )
-            row = result.fetchone()
-            session.commit()
-            return row[0] if row else None
-        except Exception as e:
-            session.rollback()
-            logger.error(f"Error inserting vital: {e}")
-            return None
+class StorageError(RuntimeError):
+    """PostgreSQL refused a write."""
 
 
-def _insert_prediction_sync(data: dict) -> Optional[int]:
-    """Insert prediction into PostgreSQL (synchronous)."""
-    with SessionLocal() as session:
+class StorageUnavailable(StorageError):
+    """PostgreSQL cannot be reached; the same write can succeed later."""
+
+
+_INSERT_VITAL = text(
+    """
+    INSERT INTO vitals (timestamp, patient_id, hr, bp_sys, bp_dia, o2_sat, temperature, quality, source)
+    VALUES (:timestamp, :patient_id, :hr, :bp_sys, :bp_dia, :o2_sat, :temperature, :quality, :source)
+    ON CONFLICT DO NOTHING
+    RETURNING id
+    """
+)
+_INSERT_PREDICTION = text(
+    """
+    INSERT INTO predictions
+        (timestamp, patient_id, vitals_timestamp, risk_score, risk_level, confidence, model_latency_ms)
+    VALUES
+        (:timestamp, :patient_id, :vitals_timestamp, :risk_score, :risk_level, :confidence, :model_latency_ms)
+    ON CONFLICT DO NOTHING
+    RETURNING id
+    """
+)
+_INSERT_ALERT = text(
+    """
+    INSERT INTO alerts
+        (vital_id, prediction_id, patient_id, sample_timestamp, alert_type, message, severity)
+    VALUES
+        (:vital_id, :prediction_id, :patient_id, :sample_timestamp, :alert_type, :message, :severity)
+    RETURNING id
+    """
+)
+_ALERT_DEFAULTS = {"patient_id": None, "sample_timestamp": None}
+
+
+def _write(session, work: Callable[[], Optional[int]]) -> Optional[int]:
+    """Run ``work`` and commit, or roll back and raise StorageError."""
+    try:
+        result = work()
+        session.commit()
+        return result
+    except Exception as e:
         try:
-            result = session.execute(
-                text(
-                    """
-                    INSERT INTO predictions (timestamp, risk_score, risk_level, confidence, model_latency_ms)
-                    VALUES (:timestamp, :risk_score, :risk_level, :confidence, :model_latency_ms)
-                    ON CONFLICT (timestamp) DO NOTHING
-                    RETURNING id
-                """
-                ),
-                data,
-            )
-            row = result.fetchone()
-            session.commit()
-            return row[0] if row else None
-        except Exception as e:
             session.rollback()
-            logger.error(f"Error inserting prediction: {e}")
-            return None
+        except Exception:
+            logger.debug("Rollback failed", exc_info=True)
+        if isinstance(e, (OperationalError, InterfaceError)):
+            raise StorageUnavailable(type(e).__name__) from e
+        raise StorageError(str(e)) from e
+
+
+def _insert_reading_sync(
+    statement, data: dict, alerts: Sequence[dict], alert_id_field: str
+) -> Optional[int]:
+    """Insert a reading and the alerts it raised in one transaction.
+
+    Returns None for a duplicate, whose alerts were stored with the first copy.
+    One transaction means a retry after a lost connection can neither repeat nor
+    lose an alert.
+    """
+    with SessionLocal() as session:
+
+        def work() -> Optional[int]:
+            row = session.execute(statement, data).fetchone()
+            if row is None:
+                return None
+            for alert in alerts:
+                session.execute(_INSERT_ALERT, {**_ALERT_DEFAULTS, **alert, alert_id_field: row[0]})
+            return row[0]
+
+        return _write(session, work)
+
+
+def _insert_vital_sync(data: dict, alerts: Sequence[dict] = ()) -> Optional[int]:
+    """Insert a vital and its alerts; None if this patient already has this timestamp."""
+    return _insert_reading_sync(_INSERT_VITAL, {"patient_id": None, **data}, alerts, "vital_id")
+
+
+def _insert_prediction_sync(data: dict, alerts: Sequence[dict] = ()) -> Optional[int]:
+    """Insert a prediction and its alerts; None if this patient already has this timestamp."""
+    data = {"patient_id": None, "vitals_timestamp": None, **data}
+    return _insert_reading_sync(_INSERT_PREDICTION, data, alerts, "prediction_id")
+
+
+def _upgrade_schema_sync() -> bool:
+    """Bring an existing database to the current schema. Returns True if it was changed."""
+    with SessionLocal() as session:
+
+        def work() -> Optional[int]:
+            # Serialise API instances that start together.
+            session.execute(text("SELECT pg_advisory_xact_lock(724210)"))
+            current = session.execute(
+                text("SELECT to_regclass('uq_predictions_patient_timestamp') IS NOT NULL")
+            ).scalar()
+            if current:
+                return 0
+            session.connection().exec_driver_sql(_SCHEMA_UPGRADE.read_text(encoding="utf-8"))
+            return 1
+
+        return _write(session, work) == 1
 
 
 def _get_latest_vital_sync() -> Optional[dict]:
@@ -231,25 +295,12 @@ def _get_alerts_sync(limit: int, acknowledged: Optional[bool]) -> List[dict]:
 
 
 def _insert_alert_sync(data: dict) -> Optional[int]:
+    """Insert one alert on its own, for a reading that could not be stored."""
     with SessionLocal() as session:
-        try:
-            result = session.execute(
-                text(
-                    """
-                    INSERT INTO alerts (vital_id, prediction_id, alert_type, message, severity)
-                    VALUES (:vital_id, :prediction_id, :alert_type, :message, :severity)
-                    RETURNING id
-                """
-                ),
-                data,
-            )
-            row = result.fetchone()
-            session.commit()
-            return row[0] if row else None
-        except Exception as e:
-            session.rollback()
-            logger.error(f"Error inserting alert: {e}")
-            return None
+        return _write(
+            session,
+            lambda: session.execute(_INSERT_ALERT, {**_ALERT_DEFAULTS, **data}).fetchone()[0],
+        )
 
 
 def _acknowledge_alert_sync(alert_id: int) -> bool:
@@ -351,12 +402,16 @@ def _query_vitals_trends_sync(metric: str, hours: int) -> List[dict]:
 
 
 # Async wrappers
-async def insert_vital(data: dict) -> Optional[int]:
-    return await asyncio.to_thread(_insert_vital_sync, data)
+async def upgrade_schema() -> bool:
+    return await asyncio.to_thread(_upgrade_schema_sync)
 
 
-async def insert_prediction(data: dict) -> Optional[int]:
-    return await asyncio.to_thread(_insert_prediction_sync, data)
+async def insert_vital(data: dict, alerts: Sequence[dict] = ()) -> Optional[int]:
+    return await asyncio.to_thread(_insert_vital_sync, data, alerts)
+
+
+async def insert_prediction(data: dict, alerts: Sequence[dict] = ()) -> Optional[int]:
+    return await asyncio.to_thread(_insert_prediction_sync, data, alerts)
 
 
 async def get_latest_vital() -> Optional[dict]:

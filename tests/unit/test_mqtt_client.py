@@ -4,132 +4,23 @@ import asyncio
 import json
 
 import pytest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from api.contract_pin import vitals_pin_version
+from api.services.database import StorageError, StorageUnavailable
 
-class TestHandleVitalShortCircuit:
-    """When insert_vital returns None (duplicate/error), InfluxDB write and
-    alert creation must be skipped to prevent orphaned data."""
-
-    @pytest.mark.asyncio
-    async def test_influx_and_alerts_skipped_when_insert_returns_none(self):
-        from api.services.mqtt_client import MQTTClient
-
-        client = MQTTClient()
-        payload = {
-            "version": "3.0.0",
-            "timestamp": 1_000_000,
-            "hr": 75.0,
-            "bp_sys": 120.0,
-            "bp_dia": 80.0,
-            "o2_sat": 98.0,
-            "temperature": 37.0,
-            "quality": "good",
-            "source": "test",
-        }
-
-        with (
-            patch("api.services.database.insert_vital", new_callable=AsyncMock, return_value=None),
-            patch(
-                "api.services.database.write_vital_to_influx", new_callable=AsyncMock
-            ) as mock_influx,
-            patch("api.services.database.insert_alert", new_callable=AsyncMock) as mock_alert,
-        ):
-            await client._handle_vital(payload)
-
-        mock_influx.assert_not_called()
-        mock_alert.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_influx_and_alerts_written_when_insert_succeeds(self):
-        from api.services.mqtt_client import MQTTClient
-
-        client = MQTTClient()
-        payload = {
-            "version": "3.0.0",
-            "timestamp": 1_000_000,
-            "hr": 75.0,
-            "bp_sys": 120.0,
-            "bp_dia": 80.0,
-            "o2_sat": 98.0,
-            "temperature": 37.0,
-            "quality": "good",
-            "source": "test",
-        }
-
-        with (
-            patch("api.services.database.insert_vital", new_callable=AsyncMock, return_value=42),
-            patch(
-                "api.services.database.write_vital_to_influx", new_callable=AsyncMock
-            ) as mock_influx,
-            patch("api.services.database.insert_alert", new_callable=AsyncMock),
-        ):
-            await client._handle_vital(payload)
-
-        mock_influx.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_websocket_broadcast_still_fires_on_duplicate(self):
-        """Real-time display should still receive the data even if it's a duplicate."""
-        from api.services.mqtt_client import MQTTClient, set_ws_broadcaster
-
-        client = MQTTClient()
-        payload = {
-            "version": "3.0.0",
-            "timestamp": 1_000_000,
-            "hr": 75.0,
-            "bp_sys": 120.0,
-            "bp_dia": 80.0,
-            "o2_sat": 98.0,
-            "temperature": 37.0,
-            "quality": "good",
-            "source": "test",
-        }
-        broadcaster = AsyncMock()
-        set_ws_broadcaster(broadcaster)
-
-        try:
-            with (
-                patch(
-                    "api.services.database.insert_vital", new_callable=AsyncMock, return_value=None
-                ),
-                patch("api.services.database.write_vital_to_influx", new_callable=AsyncMock),
-                patch("api.services.database.insert_alert", new_callable=AsyncMock),
-            ):
-                await client._handle_vital(payload)
-
-            broadcaster.assert_called_once()
-            assert broadcaster.call_args[0][0]["type"] == "vital"
-        finally:
-            set_ws_broadcaster(None)  # restore global state
+PIN = vitals_pin_version()
 
 
-class TestHandlePredictionShortCircuit:
-    @pytest.mark.asyncio
-    async def test_influx_and_alerts_skipped_when_insert_returns_none(self):
-        from api.services.mqtt_client import MQTTClient
-
-        client = MQTTClient()
-        payload = {
-            "timestamp": 2_000_000,
-            "risk_score": 30.0,
-            "risk_level": "LOW",
-            "confidence": 0.8,
-        }
-
-        with (
-            patch(
-                "api.services.database.insert_prediction", new_callable=AsyncMock, return_value=None
-            ),
-            patch(
-                "api.services.database.write_prediction_to_influx", new_callable=AsyncMock
-            ) as mock_influx,
-            patch("api.services.database.insert_alert", new_callable=AsyncMock) as mock_alert,
-        ):
-            await client._handle_prediction(payload)
-
-        mock_influx.assert_not_called()
-        mock_alert.assert_not_called()
+VITAL = {"version": PIN, "patient_id": "A", "timestamp": 1_000_000, "o2_sat": 50.0}
+PREDICTION = {
+    "patient_id": "A",
+    "timestamp_ms": 2_000_000,
+    "risk_score": 90.0,
+    "risk_level": "HIGH",
+    "confidence": 0.9,
+}
 
 
 @pytest.fixture
@@ -137,11 +28,48 @@ async def running_client():
     """A started client whose paho client is replaced by a mock."""
     from api.services import mqtt_client as module
 
-    with patch.object(module.mqtt_lib, "Client") as paho:
+    with patch.object(module.mqtt_lib, "Client") as paho, patch(
+        "api.services.database.upgrade_schema", new_callable=AsyncMock
+    ):
         client = module.MQTTClient()
         client.start(asyncio.get_running_loop())
         yield client, paho.return_value
         client.stop()
+
+
+@pytest.fixture
+def storage(monkeypatch):
+    """Mocked database writes; no retry delay."""
+    from api.services import database
+    from api.services import mqtt_client as module
+
+    monkeypatch.setattr(module, "_STORAGE_RETRY_MIN_S", 0)
+    mocks = SimpleNamespace(
+        insert_vital=AsyncMock(return_value=42),
+        insert_prediction=AsyncMock(return_value=7),
+        insert_alert=AsyncMock(return_value=1),
+        write_vital_to_influx=AsyncMock(),
+        write_prediction_to_influx=AsyncMock(),
+    )
+    for name, mock in vars(mocks).items():
+        monkeypatch.setattr(database, name, mock)
+    return mocks
+
+
+@pytest.fixture
+def broadcast():
+    from api.services.mqtt_client import set_ws_broadcaster
+
+    sent = AsyncMock()
+    set_ws_broadcaster(sent)
+    yield sent
+    set_ws_broadcaster(None)
+
+
+async def _drain(client):
+    await asyncio.sleep(0)
+    await client._inbox.join()
+    await client._storage_queue.join()
 
 
 def _deliver(client, topic, payload):
@@ -219,6 +147,96 @@ class TestIngest:
             await client._inbox.join()
         assert "MQTT message received" in caplog.text
         assert "PATIENT-X" not in caplog.text
+
+
+VITALS_TOPIC = "medtech/vitals/latest"
+PREDICTIONS_TOPIC = "medtech/predictions/sepsis"
+
+
+class TestStorage:
+    @pytest.mark.parametrize(
+        "topic,payload,insert,influx,alert_type",
+        [
+            (VITALS_TOPIC, VITAL, "insert_vital", "write_vital_to_influx", "o2_sat_low"),
+            (
+                PREDICTIONS_TOPIC,
+                PREDICTION,
+                "insert_prediction",
+                "write_prediction_to_influx",
+                "sepsis_risk_high",
+            ),
+        ],
+    )
+    async def test_reading_is_stored_with_its_alert(
+        self, running_client, storage, topic, payload, insert, influx, alert_type
+    ):
+        client, _ = running_client
+        _deliver(client, topic, payload)
+        await _drain(client)
+        reading, alerts = getattr(storage, insert).await_args.args
+        assert reading["patient_id"] == "A"
+        assert [(a["alert_type"], a["patient_id"]) for a in alerts] == [(alert_type, "A")]
+        getattr(storage, influx).assert_awaited_once()
+
+    async def test_alert_is_stored_even_if_the_reading_cannot_be(self, running_client, storage):
+        client, _ = running_client
+        storage.insert_vital.side_effect = StorageError("bad row")
+        _deliver(client, VITALS_TOPIC, VITAL)
+        await _drain(client)
+        storage.insert_alert.assert_awaited_once()
+        alert = storage.insert_alert.await_args.args[0]
+        assert (alert["alert_type"], alert["patient_id"]) == ("o2_sat_low", "A")
+        storage.write_vital_to_influx.assert_not_awaited()
+
+    async def test_readings_are_kept_and_stored_in_order_after_an_outage(
+        self, running_client, storage
+    ):
+        client, _ = running_client
+        down = StorageUnavailable("OperationalError")
+        storage.insert_vital.side_effect = [down, down, 1, 2]
+        for ts in (1, 2):
+            _deliver(client, VITALS_TOPIC, {**VITAL, "timestamp": ts})
+        await _drain(client)
+        stored = [c.args[0]["timestamp"] for c in storage.insert_vital.await_args_list]
+        assert stored == [1, 1, 1, 2]
+        assert client.storage_backlog == 0
+
+    async def test_duplicate_raises_no_second_alert(self, running_client, storage):
+        client, _ = running_client
+        storage.insert_vital.return_value = None
+        _deliver(client, VITALS_TOPIC, VITAL)
+        await _drain(client)
+        storage.insert_alert.assert_not_awaited()
+        storage.write_vital_to_influx.assert_not_awaited()
+
+    async def test_live_stream_and_alerts_do_not_wait_for_storage(
+        self, running_client, storage, broadcast
+    ):
+        client, _ = running_client
+        storage_stuck = asyncio.Event()
+
+        async def stuck(*_):
+            await storage_stuck.wait()
+
+        storage.insert_vital.side_effect = stuck
+        for ts in (1, 2):
+            _deliver(client, VITALS_TOPIC, {**VITAL, "timestamp": ts})
+        await asyncio.sleep(0)
+        await client._inbox.join()
+        sent = [c.args[0]["type"] for c in broadcast.await_args_list]
+        assert sent == ["vital", "alert", "vital", "alert"]
+        assert client.storage_backlog == 2
+        storage_stuck.set()
+
+    async def test_backlog_is_bounded_and_keeps_the_newest(self, storage):
+        from api.services.mqtt_client import MQTTClient
+
+        client = MQTTClient()
+        client._storage_queue = asyncio.Queue(2)
+        for ts in (1, 2, 3):
+            await client._handle_vital({**VITAL, "timestamp": ts})
+        kept = [client._storage_queue.get_nowait()[1]["timestamp"] for _ in range(2)]
+        assert kept == [2, 3] and client.storage_dropped == 1
 
 
 class TestBroadcast:

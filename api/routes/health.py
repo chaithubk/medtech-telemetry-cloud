@@ -24,4 +24,5 @@ async def health_check():
         ),
         mqtt="connected" if mqtt_ok else "disconnected",
         database="connected" if database_ok else "unavailable",
+        storage_backlog=mqtt_client.storage_backlog,
     )
