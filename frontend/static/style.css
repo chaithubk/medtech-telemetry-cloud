@@ -30,6 +30,9 @@ body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background:
 }
 .card h3 { font-size: 0.9rem; color: #9ca3af; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
 .metric { font-size: 2.4rem; font-weight: bold; color: #7eb8f7; margin: 8px 0; }
+.patient { font-size: 1.1rem; margin-bottom: 16px; }
+.stale .metric { color: #6b7280; }
+.stale .last-update { color: #facc15; font-weight: bold; }
 .metric-label { font-size: 0.8rem; color: #6b7280; }
 
 .risk-LOW { border-color: #166534; }

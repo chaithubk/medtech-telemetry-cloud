@@ -1,7 +1,10 @@
+-- Schema for a new database. An existing one is upgraded by the API at startup
+-- (api/services/schema_upgrade.sql); keep the two in step.
+
 -- Vitals table
 CREATE TABLE IF NOT EXISTS vitals (
     id SERIAL PRIMARY KEY,
-    timestamp BIGINT NOT NULL UNIQUE,
+    timestamp BIGINT NOT NULL,
     patient_id VARCHAR(64),
     hr FLOAT,
     bp_sys FLOAT,
@@ -17,7 +20,9 @@ CREATE TABLE IF NOT EXISTS vitals (
 -- Predictions table
 CREATE TABLE IF NOT EXISTS predictions (
     id SERIAL PRIMARY KEY,
-    timestamp BIGINT NOT NULL UNIQUE,
+    timestamp BIGINT NOT NULL,
+    patient_id VARCHAR(64),
+    vitals_timestamp BIGINT,
     risk_score FLOAT NOT NULL,
     risk_level VARCHAR(50) NOT NULL,
     confidence FLOAT NOT NULL,
@@ -31,6 +36,9 @@ CREATE TABLE IF NOT EXISTS alerts (
     id SERIAL PRIMARY KEY,
     vital_id INT REFERENCES vitals(id),
     prediction_id INT REFERENCES predictions(id),
+    -- Kept on the alert itself: it must identify the patient even if the reading was not stored.
+    patient_id TEXT,
+    sample_timestamp BIGINT,
     alert_type VARCHAR(100) NOT NULL,
     message TEXT,
     severity VARCHAR(50),
@@ -47,6 +55,12 @@ CREATE TABLE IF NOT EXISTS sessions (
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- One row per patient and timestamp. Rows without a patient count as one patient.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_vitals_patient_timestamp
+    ON vitals (COALESCE(patient_id, ''), timestamp);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_predictions_patient_timestamp
+    ON predictions (COALESCE(patient_id, ''), timestamp);
 
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_vitals_timestamp ON vitals(timestamp DESC);
@@ -70,7 +84,3 @@ LIMIT 1;
 -- Grant permissions
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO medtech;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO medtech;
-
--- Upgrade path for volumes created before vitals contract v2 conformance.
-ALTER TABLE vitals ADD COLUMN IF NOT EXISTS patient_id VARCHAR(64);
-ALTER TABLE vitals ALTER COLUMN quality TYPE VARCHAR(16) USING quality::text;

@@ -28,10 +28,17 @@ class Prediction(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    """Health check response."""
+    """Health check response.
+
+    ``status`` is ``degraded`` while a dependency is down. The endpoint still answers
+    200 then, because restarting the API would not bring the dependency back.
+    """
 
     status: str
     message: str
+    mqtt: str
+    database: str
+    storage_backlog: int = 0
 
 
 class Analytics(BaseModel):

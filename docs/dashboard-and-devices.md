@@ -8,11 +8,15 @@ Moved from the root README.
 Visit: http://localhost:3000
 
 Displays:
-- Real-time vital readings (updates via WebSocket)
-- Latest sepsis risk prediction
+- Real-time vital readings (updates via WebSocket) with the patient, sample time and age
+- Latest sepsis risk prediction for that patient
+- Alerts as they are raised, marked "not stored yet" until they are in PostgreSQL
+- Broker and database state
 - Historical trend charts
 - Summary statistics
 ```
+
+Readings older than 30 s are greyed out and marked stale, and the risk is hidden. The age is based on the server clock, so a wrong browser clock does not hide old data.
 
 ### Live Changing Demo Data
 

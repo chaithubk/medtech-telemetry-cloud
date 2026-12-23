@@ -3,12 +3,14 @@
 import asyncio
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from api.config import settings
 from api.routes import health, vitals, predictions
 from api.routes import analytics, alerts, stream
+from api.services.database import StorageError
 from api.services.mqtt_client import mqtt_client
 
 logging.basicConfig(level=settings.LOG_LEVEL)
@@ -36,6 +38,13 @@ app.include_router(predictions.router, prefix="/api/v1", tags=["predictions"])
 app.include_router(analytics.router, prefix="/api/v1", tags=["analytics"])
 app.include_router(alerts.router, prefix="/api/v1", tags=["alerts"])
 app.include_router(stream.router, prefix="/api/v1", tags=["stream"])
+
+
+@app.exception_handler(StorageError)
+async def storage_error(request: Request, exc: StorageError):
+    """A failed write is an error, not a duplicate."""
+    logger.error("Storage error on %s %s: %s", request.method, request.url.path, exc)
+    return JSONResponse(status_code=503, content={"detail": "Storage unavailable"})
 
 
 @app.on_event("startup")

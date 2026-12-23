@@ -12,6 +12,9 @@ from api.services import mqtt_client as mqtt_service
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+# Messages are processed one at a time, so a stalled browser must not hold up the rest.
+SEND_TIMEOUT_S = 2.0
+
 # Set of all currently-connected WebSocket clients
 _clients: Set[WebSocket] = set()
 
@@ -24,7 +27,7 @@ async def broadcast(message: dict):
     disconnected = set()
     for ws in list(_clients):
         try:
-            await ws.send_text(payload)
+            await asyncio.wait_for(ws.send_text(payload), timeout=SEND_TIMEOUT_S)
         except Exception:
             disconnected.add(ws)
     _clients.difference_update(disconnected)
@@ -48,6 +51,8 @@ async def websocket_stream(websocket: WebSocket):
                 if data == "ping":
                     await websocket.send_text("pong")
             except asyncio.TimeoutError:
+                if websocket not in _clients:
+                    break  # dropped by broadcast(); close so that the browser reconnects
                 # Send keepalive ping to detect stale connections
                 try:
                     await websocket.send_text(json.dumps({"type": "ping"}))

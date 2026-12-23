@@ -4,6 +4,8 @@ import time
 import pytest
 from unittest.mock import MagicMock, patch
 
+from api.services.database import StorageError
+
 
 class TestInsertVitalSync:
     @patch("api.services.database.SessionLocal")
@@ -56,7 +58,7 @@ class TestInsertVitalSync:
         assert result is None
 
     @patch("api.services.database.SessionLocal")
-    def test_insert_vital_exception_returns_none(self, mock_session_class):
+    def test_insert_vital_failure_is_not_reported_as_a_duplicate(self, mock_session_class):
         from api.services.database import _insert_vital_sync
 
         mock_session = MagicMock()
@@ -74,8 +76,8 @@ class TestInsertVitalSync:
             "quality": "good",
             "source": "test",
         }
-        result = _insert_vital_sync(vital)
-        assert result is None
+        with pytest.raises(StorageError):
+            _insert_vital_sync(vital)
         mock_session.rollback.assert_called_once()
 
 
@@ -102,7 +104,7 @@ class TestInsertPredictionSync:
         assert result == 7
 
     @patch("api.services.database.SessionLocal")
-    def test_insert_prediction_exception_returns_none(self, mock_session_class):
+    def test_insert_prediction_failure_is_not_reported_as_a_duplicate(self, mock_session_class):
         from api.services.database import _insert_prediction_sync
 
         mock_session = MagicMock()
@@ -117,8 +119,8 @@ class TestInsertPredictionSync:
             "confidence": 0.8,
             "model_latency_ms": None,
         }
-        result = _insert_prediction_sync(pred)
-        assert result is None
+        with pytest.raises(StorageError):
+            _insert_prediction_sync(pred)
 
 
 class TestGetLatestVitalSync:

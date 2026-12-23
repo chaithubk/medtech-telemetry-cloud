@@ -2,10 +2,10 @@
 
 import json
 import logging
-import threading
 import asyncio
 import time
-from typing import Dict, Optional
+from functools import partial
+from typing import Awaitable, Callable, Dict, List, Optional, Tuple
 
 import paho.mqtt.client as mqtt_lib
 
@@ -16,6 +16,14 @@ from api.contract_pin import vitals_pin_version
 logger = logging.getLogger(__name__)
 
 LOG_INTERVAL_S = 60.0
+_RECONNECT_DELAY_MAX_S = 30
+_STORAGE_RETRY_MIN_S = 1.0
+_STORAGE_RETRY_MAX_S = 30.0
+# Readings kept in memory while PostgreSQL is down: over a day for one patient at 10 s.
+STORAGE_BACKLOG_MAX = 20_000
+
+# (kind, reading, alerts); kind is "vital" or "prediction"
+StorageItem = Tuple[str, dict, List[dict]]
 
 # Global WebSocket broadcaster (set by stream router at startup)
 _ws_broadcaster = None
@@ -34,6 +42,11 @@ class MQTTClient:
         self._client: Optional[mqtt_lib.Client] = None
         self._connected = False
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._inbox: Optional[asyncio.Queue] = None
+        self._storage_queue: "asyncio.Queue[StorageItem]" = asyncio.Queue(STORAGE_BACKLOG_MAX)
+        self._storing = 0
+        self.storage_dropped = 0
+        self._tasks: List[asyncio.Task] = []
         # ADR 0003: a missing or malformed pin stops the service instead of ingesting unchecked.
         self._vitals_pin = vitals_pin_version()
         self.version_rejections = 0
@@ -69,29 +82,24 @@ class MQTTClient:
         return True
 
     def start(self, loop: asyncio.AbstractEventLoop):
-        """Start MQTT client in a background daemon thread."""
-        self._loop = loop
-        thread = threading.Thread(target=self._run, daemon=True, name="mqtt-client")
-        thread.start()
-        logger.info("MQTT client thread started")
+        """Start the ingest task and the MQTT network thread.
 
-    def _run(self):
-        """Run MQTT client loop (blocking – runs in background thread)."""
+        The network thread retries the first connection too, so the API may start
+        before the broker.
+        """
+        self._loop = loop
+        self._inbox = asyncio.Queue()
+        self._tasks = [loop.create_task(self._ingest()), loop.create_task(self._store())]
+
         self._client = mqtt_lib.Client(clean_session=True)
         self._client.on_connect = self._on_connect
         self._client.on_disconnect = self._on_disconnect
         self._client.on_subscribe = self._on_subscribe
         self._client.on_message = self._on_message
-
-        try:
-            self._client.connect(
-                settings.MQTT_BROKER,
-                settings.MQTT_PORT,
-                keepalive=60,
-            )
-            self._client.loop_forever(retry_first_connection=True)
-        except Exception as e:
-            logger.error(f"MQTT connection error: {e}")
+        self._client.reconnect_delay_set(min_delay=1, max_delay=_RECONNECT_DELAY_MAX_S)
+        self._client.connect_async(settings.MQTT_BROKER, settings.MQTT_PORT, keepalive=60)
+        self._client.loop_start()
+        logger.info("MQTT client started")
 
     def _on_connect(self, client, userdata, flags, rc):
         if rc == 0:
@@ -113,39 +121,39 @@ class MQTTClient:
     def _on_subscribe(self, client, userdata, mid, granted_qos):
         logger.info(f"MQTT subscription ACKed by broker: mid={mid}, granted_qos={granted_qos}")
 
-    def _log_future_exception(self, future: "asyncio.Future") -> None:
-        """Log any exception raised by a coroutine dispatched from the MQTT thread."""
-        exc = future.exception()
-        if exc is not None:
-            logger.error("MQTT handler raised exception: %s", exc, exc_info=exc)
-
     def _on_message(self, client, userdata, msg):
-        """Decode and dispatch incoming MQTT message to async handlers."""
+        """Decode an MQTT message and queue it (runs in the network thread)."""
+        logger.info("MQTT message received on %s: %d bytes", msg.topic, len(msg.payload))
         try:
             payload = json.loads(msg.payload.decode("utf-8"))
-            logger.info(f"MQTT message received on {msg.topic}: {payload}")
-            topic = msg.topic
-
-            if topic == settings.MQTT_TOPIC_VITALS:
-                future = asyncio.run_coroutine_threadsafe(self._handle_vital(payload), self._loop)
-                future.add_done_callback(self._log_future_exception)
-            elif topic == settings.MQTT_TOPIC_PREDICTIONS:
-                future = asyncio.run_coroutine_threadsafe(
-                    self._handle_prediction(payload), self._loop
-                )
-                future.add_done_callback(self._log_future_exception)
-        except json.JSONDecodeError as e:
+        except ValueError as e:
             logger.error(f"MQTT message JSON decode error: {e}")
-        except Exception as e:
-            logger.error(f"MQTT message processing error: {e}")
+            return
+        if not isinstance(payload, dict):
+            logger.error("MQTT message on %s is not a JSON object", msg.topic)
+            return
+        self._loop.call_soon_threadsafe(self._inbox.put_nowait, (msg.topic, payload))
+
+    async def _ingest(self):
+        """Process messages one at a time, in the order the broker delivered them."""
+        while True:
+            topic, payload = await self._inbox.get()
+            try:
+                if topic == settings.MQTT_TOPIC_VITALS:
+                    await self._handle_vital(payload)
+                elif topic == settings.MQTT_TOPIC_PREDICTIONS:
+                    await self._handle_prediction(payload)
+            except Exception:
+                logger.exception("MQTT handler failed on %s", topic)
+            finally:
+                self._inbox.task_done()
 
     async def _handle_vital(self, payload: dict):
-        """Validate, persist, check alerts, and broadcast a vital payload."""
+        """Validate a vital payload, check alerts, and pass both on."""
         if not self._version_accepted(payload):
             return
 
         from api.models.mqtt_payload import VitalPayload
-        from api.services import database
         from api.services.alert_engine import check_vital_alerts
 
         try:
@@ -155,26 +163,11 @@ class MQTTClient:
             return
 
         vital_dict = vital.model_dump()
-        vital_id = await database.insert_vital(vital_dict)
-        if vital_id is None:
-            # Duplicate timestamp or DB error – skip InfluxDB write and alert
-            # creation to avoid time-series duplicates and orphaned alerts.
-            logger.info(
-                "Vital insert returned None (duplicate or DB error); skipping InfluxDB/alerts"
-            )
-        else:
-            await database.write_vital_to_influx(vital_dict)
-            alerts = check_vital_alerts(vital_dict, vital_id)
-            for alert in alerts:
-                await database.insert_alert(alert)
-
-        if _ws_broadcaster:
-            await _ws_broadcaster({"type": "vital", "data": vital_dict})
+        await self._publish_reading("vital", vital_dict, check_vital_alerts(vital_dict))
 
     async def _handle_prediction(self, payload: dict):
-        """Validate, persist, check alerts, and broadcast a prediction payload."""
+        """Validate a prediction payload, check alerts, and pass both on."""
         from api.models.mqtt_payload import PredictionPayload
-        from api.services import database
         from api.services.alert_engine import check_prediction_alerts
 
         try:
@@ -184,21 +177,90 @@ class MQTTClient:
             return
 
         pred_dict = pred.model_dump()
-        pred_id = await database.insert_prediction(pred_dict)
-        if pred_id is None:
-            # Duplicate timestamp or DB error – skip InfluxDB write and alert
-            # creation to avoid time-series duplicates and orphaned alerts.
-            logger.debug(
-                "Prediction insert returned None (duplicate or error); skipping InfluxDB/alerts"
-            )
-        else:
-            await database.write_prediction_to_influx(pred_dict)
-            alerts = check_prediction_alerts(pred_dict, pred_id)
-            for alert in alerts:
-                await database.insert_alert(alert)
+        await self._publish_reading("prediction", pred_dict, check_prediction_alerts(pred_dict))
 
+    async def _publish_reading(self, kind: str, reading: dict, alerts: List[dict]) -> None:
+        """Show a reading and its alerts at once; storage follows and may take its time."""
+        self._queue_for_storage((kind, reading, alerts))
         if _ws_broadcaster:
-            await _ws_broadcaster({"type": "prediction", "data": pred_dict})
+            await _ws_broadcaster({"type": kind, "data": reading})
+            for alert in alerts:
+                await _ws_broadcaster({"type": "alert", "data": alert})
+
+    def _queue_for_storage(self, item: StorageItem) -> None:
+        if self._storage_queue.full():
+            self._storage_queue.get_nowait()
+            self._storage_queue.task_done()
+            self.storage_dropped += 1
+            self._log_limited(
+                logging.ERROR,
+                "storage-full",
+                f"Storage backlog is full; dropped the oldest reading ({self.storage_dropped} so far)",
+            )
+        self._storage_queue.put_nowait(item)
+
+    async def _store(self):
+        """Write readings in order, waiting out a database outage."""
+        from api.services import database
+
+        await self._until_available(database.upgrade_schema)
+        while True:
+            kind, reading, alerts = await self._storage_queue.get()
+            self._storing = 1
+            try:
+                await self._until_available(partial(self._store_reading, kind, reading, alerts))
+            finally:
+                self._storing = 0
+                self._storage_queue.task_done()
+
+    async def _until_available(self, write: Callable[[], Awaitable]) -> None:
+        """Retry ``write`` while PostgreSQL is unreachable. Any other failure is logged."""
+        from api.services import database
+
+        delay = _STORAGE_RETRY_MIN_S
+        while True:
+            try:
+                await write()
+                return
+            except database.StorageUnavailable as e:
+                self._log_limited(
+                    logging.ERROR, "storage-down", f"PostgreSQL unreachable ({e}); will retry"
+                )
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, _STORAGE_RETRY_MAX_S)
+            except Exception:
+                logger.exception("Storage write failed; not retried")
+                return
+
+    async def _store_reading(self, kind: str, reading: dict, alerts: List[dict]) -> None:
+        from api.services import database
+
+        if kind == "vital":
+            insert, write_to_influx = database.insert_vital, database.write_vital_to_influx
+        else:
+            insert, write_to_influx = (
+                database.insert_prediction,
+                database.write_prediction_to_influx,
+            )
+        try:
+            row_id = await insert(reading, alerts)
+        except database.StorageUnavailable:
+            raise
+        except database.StorageError as e:
+            # The reading is lost, but what it warned about must not be.
+            logger.error("Could not store %s, storing its alerts alone: %s", kind, e)
+            for alert in alerts:
+                await self._until_available(partial(database.insert_alert, alert))
+            return
+        if row_id is None:
+            logger.info("Duplicate %s ignored", kind)
+            return
+        await write_to_influx(reading)
+
+    @property
+    def storage_backlog(self) -> int:
+        """Readings received but not yet stored."""
+        return self._storage_queue.qsize() + self._storing
 
     @property
     def is_connected(self) -> bool:
@@ -206,6 +268,8 @@ class MQTTClient:
 
     def stop(self):
         """Gracefully stop the MQTT client."""
+        for task in self._tasks:
+            task.cancel()
         if self._client:
             self._client.disconnect()
             self._client.loop_stop()

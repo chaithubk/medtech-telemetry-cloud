@@ -49,6 +49,14 @@ ALERT_THRESHOLDS = {
 }
 
 
+def _source(reading: dict) -> dict:
+    """Which patient and sample an alert is about."""
+    return {
+        "patient_id": reading.get("patient_id"),
+        "sample_timestamp": reading.get("timestamp"),
+    }
+
+
 def check_vital_alerts(vital: dict, vital_id: Optional[int] = None) -> List[dict]:
     """Check vital signs against alert thresholds. Returns list of triggered alerts."""
     alerts = []
@@ -66,6 +74,7 @@ def check_vital_alerts(vital: dict, vital_id: Optional[int] = None) -> List[dict
                 {
                     "vital_id": vital_id,
                     "prediction_id": None,
+                    **_source(vital),
                     "alert_type": alert_type,
                     "message": f"{threshold['message']}: {value}",
                     "severity": threshold["severity"],
@@ -85,6 +94,7 @@ def check_prediction_alerts(prediction: dict, prediction_id: Optional[int] = Non
             {
                 "vital_id": None,
                 "prediction_id": prediction_id,
+                **_source(prediction),
                 "alert_type": "sepsis_risk_high",
                 "message": f"Sepsis risk HIGH: score={risk_score:.1f}",
                 "severity": "HIGH",
@@ -96,6 +106,7 @@ def check_prediction_alerts(prediction: dict, prediction_id: Optional[int] = Non
             {
                 "vital_id": None,
                 "prediction_id": prediction_id,
+                **_source(prediction),
                 "alert_type": "sepsis_risk_medium",
                 "message": f"Sepsis risk MEDIUM: score={risk_score:.1f}",
                 "severity": "MEDIUM",

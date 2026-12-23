@@ -13,17 +13,39 @@ def client():
 
 
 class TestHealthEndpoint:
-    def test_health_returns_200(self, client):
-        response = client.get("/health")
+    @pytest.mark.parametrize(
+        "mqtt_ok,database_ok,status",
+        [
+            (True, True, "healthy"),
+            (False, True, "degraded"),
+            (True, False, "degraded"),
+            (False, False, "degraded"),
+        ],
+    )
+    def test_health_reports_dependencies(self, client, mqtt_ok, database_ok, status):
+        from api.routes.health import mqtt_client
+
+        with (
+            patch.object(mqtt_client, "_connected", mqtt_ok),
+            patch("api.routes.health.database.is_available", AsyncMock(return_value=database_ok)),
+        ):
+            response = client.get("/health")
         assert response.status_code == 200
         data = response.json()
-        assert data["status"] == "healthy"
+        assert data["status"] == status
+        assert data["mqtt"] == ("connected" if mqtt_ok else "disconnected")
+        assert data["database"] == ("connected" if database_ok else "unavailable")
+        assert data["message"]
 
-    def test_health_response_structure(self, client):
-        response = client.get("/health")
-        data = response.json()
-        assert "status" in data
-        assert "message" in data
+
+class TestStorageErrors:
+    @patch("api.routes.vitals.database.insert_vital", new_callable=AsyncMock)
+    def test_failed_write_is_not_reported_as_duplicate(self, mock_db, client):
+        from api.services.database import StorageUnavailable
+
+        mock_db.side_effect = StorageUnavailable("OperationalError")
+        response = client.post("/api/v1/vitals", json={"timestamp": 1})
+        assert response.status_code == 503
 
 
 class TestVitalsEndpoints:
