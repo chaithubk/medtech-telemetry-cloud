@@ -1,0 +1,101 @@
+name: Release
+
+# Builds the image, deploys it on the runner with scripts/deploy.sh, then publishes
+# the image and the GitHub release. Nothing is published if the deploy test fails.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, for example 2.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, test and publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/medtech-telemetry-cloud
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve versions
+        id: version
+        env:
+          INPUT: ${{ inputs.version }}
+        run: |
+          version="v${INPUT#v}"
+          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'${INPUT}' is not MAJOR.MINOR.PATCH."
+            exit 1
+          fi
+          last="$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)"
+          if [[ -n "$last" && "$(printf '%s\n' "$last" "$version" | sort -V | tail -n 1)" == "$last" ]]; then
+            echo "::error::${version} must be greater than ${last}."
+            exit 1
+          fi
+          contract="$(jq -r '.pins.vitals.tag | ltrimstr("v")' tests/fixtures/contracts/contract-pin.json)"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "contract=${contract}" >> "$GITHUB_OUTPUT"
+
+      - name: Build image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CONTRACT: ${{ steps.version.outputs.contract }}
+        run: |
+          docker build -f Dockerfile.api \
+            --build-arg CONTRACT_VERSION="$CONTRACT" \
+            --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
+            --label org.opencontainers.image.version="$VERSION" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            -t "${IMAGE}:${VERSION}" -t "${IMAGE}:latest" .
+
+      - name: Deploy, redeploy and restore
+        run: bash tests/deploy/test_deploy.sh "${IMAGE}:${{ steps.version.outputs.version }}"
+
+      - name: Check out medtech-platform
+        uses: actions/checkout@v4
+        with:
+          repository: chaithubk/medtech-platform
+          ref: v2.6.0
+          path: medtech-platform
+
+      - name: Receive telemetry from the platform stack
+        run: bash tests/deploy/test_platform_flow.sh "${IMAGE}:${{ steps.version.outputs.version }}" medtech-platform/docker-compose.yml
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker push "${IMAGE}:${VERSION}"
+          docker push "${IMAGE}:latest"
+
+      - name: Create tag and GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          CONTRACT: ${{ steps.version.outputs.contract }}
+        run: |
+          gh release create "$VERSION" --target "$GITHUB_SHA" --title "Release ${VERSION}" \
+            --notes "Contract: ${CONTRACT}. Image: \`${IMAGE}:${VERSION}\`" --generate-notes

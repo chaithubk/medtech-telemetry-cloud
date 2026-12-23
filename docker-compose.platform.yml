@@ -1,0 +1,13 @@
+# Used by scripts/deploy.sh --platform, next to a running medtech-platform stack.
+# The API reads the platform's broker, which is published on port 1883 of this host.
+services:
+  # Unused in this mode, but the API waits for it. Moved off the platform's port.
+  mqtt:
+    ports: !override
+      - "127.0.0.1:11883:1883"
+
+  api:
+    environment:
+      MQTT_BROKER: host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

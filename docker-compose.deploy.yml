@@ -1,0 +1,22 @@
+# Deployment override: runs the released image instead of the source tree.
+# Use it through scripts/deploy.sh, which sets CLOUD_IMAGE and backs up the database.
+# Needs Docker Compose 2.24.4 or later (!reset, !override).
+services:
+  # The datastores have development credentials, so only this host can reach them.
+  postgres:
+    ports: !override
+      - "127.0.0.1:5432:5432"
+
+  influxdb:
+    ports: !override
+      - "127.0.0.1:8086:8086"
+
+  redis:
+    ports: !override
+      - "127.0.0.1:6379:6379"
+
+  api:
+    image: ${CLOUD_IMAGE:?run scripts/deploy.sh}
+    build: !reset null
+    command: !reset null
+    volumes: !reset []
