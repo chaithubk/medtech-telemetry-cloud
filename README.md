@@ -58,6 +58,7 @@ pytest tests/integration/ -m integration           # needs Postgres and Mosquitt
 | Dashboard, demo data and device integration | [docs/dashboard-and-devices.md](docs/dashboard-and-devices.md) |
 | All test suites | [docs/testing.md](docs/testing.md) |
 | Monitoring and end-to-end check | [docs/operations.md](docs/operations.md) |
+| Release, local deploy and rollback | [docs/release-and-deploy.md](docs/release-and-deploy.md) |
 | Troubleshooting | [docs/troubleshooting.md](docs/troubleshooting.md) |
 
 ## License
