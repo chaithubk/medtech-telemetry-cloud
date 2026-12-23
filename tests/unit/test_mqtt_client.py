@@ -1,5 +1,8 @@
 """Unit tests for MQTTClient message handlers."""
 
+import asyncio
+import json
+
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -129,30 +132,105 @@ class TestHandlePredictionShortCircuit:
         mock_alert.assert_not_called()
 
 
-class TestLogFutureException:
-    def test_exception_is_logged(self):
-        import logging
-        from api.services.mqtt_client import MQTTClient
+@pytest.fixture
+async def running_client():
+    """A started client whose paho client is replaced by a mock."""
+    from api.services import mqtt_client as module
 
-        client = MQTTClient()
-        future = MagicMock()
-        future.exception.return_value = RuntimeError("boom")
+    with patch.object(module.mqtt_lib, "Client") as paho:
+        client = module.MQTTClient()
+        client.start(asyncio.get_running_loop())
+        yield client, paho.return_value
+        client.stop()
 
-        with patch.object(logging.getLogger("api.services.mqtt_client"), "error") as mock_log:
-            client._log_future_exception(future)
 
-        mock_log.assert_called_once()
-        assert "boom" in str(mock_log.call_args)
+def _deliver(client, topic, payload):
+    raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+    client._on_message(None, None, MagicMock(topic=topic, payload=raw))
 
-    def test_no_exception_is_silent(self):
-        import logging
-        from api.services.mqtt_client import MQTTClient
 
-        client = MQTTClient()
-        future = MagicMock()
-        future.exception.return_value = None
+class TestStart:
+    async def test_first_connection_is_left_to_the_retrying_loop(self, running_client):
+        _, paho = running_client
+        paho.connect_async.assert_called_once()
+        paho.loop_start.assert_called_once_with()
+        paho.connect.assert_not_called()
 
-        with patch.object(logging.getLogger("api.services.mqtt_client"), "error") as mock_log:
-            client._log_future_exception(future)
+    async def test_connects_to_a_broker_that_starts_later(self, monkeypatch):
+        """Real paho client: connections are refused until the socket listens."""
+        import socket
 
-        mock_log.assert_not_called()
+        from api.services import mqtt_client as module
+
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        monkeypatch.setattr(module.settings, "MQTT_BROKER", "127.0.0.1")
+        monkeypatch.setattr(module.settings, "MQTT_PORT", listener.getsockname()[1])
+        client = module.MQTTClient()
+        client.start(asyncio.get_running_loop())
+        try:
+            await asyncio.sleep(0.3)
+            assert not client.is_connected
+            listener.listen(1)
+            listener.settimeout(10)
+            conn, _ = await asyncio.to_thread(listener.accept)
+            conn.sendall(b"\x20\x02\x00\x00")  # CONNACK, accepted
+            for _ in range(50):
+                if client.is_connected:
+                    break
+                await asyncio.sleep(0.1)
+            assert client.is_connected
+        finally:
+            client.stop()
+            listener.close()
+
+
+class TestIngest:
+    async def test_messages_are_handled_in_arrival_order(self, running_client):
+        client, _ = running_client
+        handled = []
+
+        async def slow_first(payload):
+            await asyncio.sleep(0.05 if payload["n"] == 0 else 0)
+            handled.append(payload["n"])
+
+        with patch.object(client, "_handle_vital", side_effect=slow_first):
+            for n in range(5):
+                _deliver(client, "medtech/vitals/latest", {"n": n})
+            await asyncio.sleep(0)
+            await client._inbox.join()
+        assert handled == [0, 1, 2, 3, 4]
+
+    async def test_a_failing_or_malformed_message_does_not_stop_ingest(self, running_client):
+        client, _ = running_client
+        with patch.object(client, "_handle_prediction", side_effect=[RuntimeError("boom"), None]):
+            for payload in (b"{bad", b"[]", b"\xff", {}, {}):
+                _deliver(client, "medtech/predictions/sepsis", payload)
+            await asyncio.sleep(0)
+            await client._inbox.join()
+            assert client._handle_prediction.call_count == 2
+
+    async def test_payload_is_not_logged(self, running_client, caplog):
+        client, _ = running_client
+        caplog.set_level("INFO")
+        with patch.object(client, "_handle_vital", new_callable=AsyncMock):
+            _deliver(client, "medtech/vitals/latest", {"patient_id": "PATIENT-X"})
+            await asyncio.sleep(0)
+            await client._inbox.join()
+        assert "MQTT message received" in caplog.text
+        assert "PATIENT-X" not in caplog.text
+
+
+class TestBroadcast:
+    async def test_stalled_client_is_dropped_and_others_are_served(self, monkeypatch):
+        from api.routes import stream
+
+        async def never(_):
+            await asyncio.sleep(3600)
+
+        stalled, healthy = MagicMock(send_text=never), MagicMock(send_text=AsyncMock())
+        monkeypatch.setattr(stream, "SEND_TIMEOUT_S", 0.05)
+        monkeypatch.setattr(stream, "_clients", {stalled, healthy})
+        await stream.broadcast({"type": "vital"})
+        healthy.send_text.assert_awaited_once()
+        assert stream._clients == {healthy}

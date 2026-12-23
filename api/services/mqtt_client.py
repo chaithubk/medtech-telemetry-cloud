@@ -2,7 +2,6 @@
 
 import json
 import logging
-import threading
 import asyncio
 import time
 from typing import Dict, Optional
@@ -16,6 +15,7 @@ from api.contract_pin import vitals_pin_version
 logger = logging.getLogger(__name__)
 
 LOG_INTERVAL_S = 60.0
+_RECONNECT_DELAY_MAX_S = 30
 
 # Global WebSocket broadcaster (set by stream router at startup)
 _ws_broadcaster = None
@@ -34,6 +34,8 @@ class MQTTClient:
         self._client: Optional[mqtt_lib.Client] = None
         self._connected = False
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._inbox: Optional[asyncio.Queue] = None
+        self._ingest_task: Optional[asyncio.Task] = None
         # ADR 0003: a missing or malformed pin stops the service instead of ingesting unchecked.
         self._vitals_pin = vitals_pin_version()
         self.version_rejections = 0
@@ -69,29 +71,24 @@ class MQTTClient:
         return True
 
     def start(self, loop: asyncio.AbstractEventLoop):
-        """Start MQTT client in a background daemon thread."""
-        self._loop = loop
-        thread = threading.Thread(target=self._run, daemon=True, name="mqtt-client")
-        thread.start()
-        logger.info("MQTT client thread started")
+        """Start the ingest task and the MQTT network thread.
 
-    def _run(self):
-        """Run MQTT client loop (blocking – runs in background thread)."""
+        The network thread retries the first connection too, so the API may start
+        before the broker.
+        """
+        self._loop = loop
+        self._inbox = asyncio.Queue()
+        self._ingest_task = loop.create_task(self._ingest())
+
         self._client = mqtt_lib.Client(clean_session=True)
         self._client.on_connect = self._on_connect
         self._client.on_disconnect = self._on_disconnect
         self._client.on_subscribe = self._on_subscribe
         self._client.on_message = self._on_message
-
-        try:
-            self._client.connect(
-                settings.MQTT_BROKER,
-                settings.MQTT_PORT,
-                keepalive=60,
-            )
-            self._client.loop_forever(retry_first_connection=True)
-        except Exception as e:
-            logger.error(f"MQTT connection error: {e}")
+        self._client.reconnect_delay_set(min_delay=1, max_delay=_RECONNECT_DELAY_MAX_S)
+        self._client.connect_async(settings.MQTT_BROKER, settings.MQTT_PORT, keepalive=60)
+        self._client.loop_start()
+        logger.info("MQTT client started")
 
     def _on_connect(self, client, userdata, flags, rc):
         if rc == 0:
@@ -113,31 +110,32 @@ class MQTTClient:
     def _on_subscribe(self, client, userdata, mid, granted_qos):
         logger.info(f"MQTT subscription ACKed by broker: mid={mid}, granted_qos={granted_qos}")
 
-    def _log_future_exception(self, future: "asyncio.Future") -> None:
-        """Log any exception raised by a coroutine dispatched from the MQTT thread."""
-        exc = future.exception()
-        if exc is not None:
-            logger.error("MQTT handler raised exception: %s", exc, exc_info=exc)
-
     def _on_message(self, client, userdata, msg):
-        """Decode and dispatch incoming MQTT message to async handlers."""
+        """Decode an MQTT message and queue it (runs in the network thread)."""
+        logger.info("MQTT message received on %s: %d bytes", msg.topic, len(msg.payload))
         try:
             payload = json.loads(msg.payload.decode("utf-8"))
-            logger.info(f"MQTT message received on {msg.topic}: {payload}")
-            topic = msg.topic
-
-            if topic == settings.MQTT_TOPIC_VITALS:
-                future = asyncio.run_coroutine_threadsafe(self._handle_vital(payload), self._loop)
-                future.add_done_callback(self._log_future_exception)
-            elif topic == settings.MQTT_TOPIC_PREDICTIONS:
-                future = asyncio.run_coroutine_threadsafe(
-                    self._handle_prediction(payload), self._loop
-                )
-                future.add_done_callback(self._log_future_exception)
-        except json.JSONDecodeError as e:
+        except ValueError as e:
             logger.error(f"MQTT message JSON decode error: {e}")
-        except Exception as e:
-            logger.error(f"MQTT message processing error: {e}")
+            return
+        if not isinstance(payload, dict):
+            logger.error("MQTT message on %s is not a JSON object", msg.topic)
+            return
+        self._loop.call_soon_threadsafe(self._inbox.put_nowait, (msg.topic, payload))
+
+    async def _ingest(self):
+        """Process messages one at a time, in the order the broker delivered them."""
+        while True:
+            topic, payload = await self._inbox.get()
+            try:
+                if topic == settings.MQTT_TOPIC_VITALS:
+                    await self._handle_vital(payload)
+                elif topic == settings.MQTT_TOPIC_PREDICTIONS:
+                    await self._handle_prediction(payload)
+            except Exception:
+                logger.exception("MQTT handler failed on %s", topic)
+            finally:
+                self._inbox.task_done()
 
     async def _handle_vital(self, payload: dict):
         """Validate, persist, check alerts, and broadcast a vital payload."""
@@ -206,6 +204,8 @@ class MQTTClient:
 
     def stop(self):
         """Gracefully stop the MQTT client."""
+        if self._ingest_task:
+            self._ingest_task.cancel()
         if self._client:
             self._client.disconnect()
             self._client.loop_stop()

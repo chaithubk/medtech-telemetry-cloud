@@ -158,3 +158,12 @@ def test_get_influx_client_is_cached(monkeypatch):
     monkeypatch.setattr(db, "_influx_client", None)
     assert db.get_influx_client() is db.get_influx_client()
     factory.assert_called_once()
+
+
+async def test_is_available(sqlite_db, monkeypatch):
+    monkeypatch.setattr(db, "engine", sqlite_db)
+    assert await db.is_available() is True
+    broken = MagicMock()
+    broken.connect.side_effect = RuntimeError("down")
+    monkeypatch.setattr(db, "engine", broken)
+    assert await db.is_available() is False

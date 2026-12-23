@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 # Allowlist of metric field names accepted in Flux trend queries
 _VALID_TREND_METRICS = frozenset({"hr", "bp_sys", "bp_dia", "o2_sat", "temperature"})
 
+# Shorter than the container health check timeout
+PING_TIMEOUT_S = 2.0
+
 # PostgreSQL setup
 engine = create_engine(
     settings.DATABASE_URL,
@@ -43,6 +46,21 @@ def get_influx_client() -> InfluxDBClient:
         _influx_write_api = _influx_client.write_api(write_options=SYNCHRONOUS)
         _influx_query_api = _influx_client.query_api()
     return _influx_client
+
+
+def _ping_sync() -> None:
+    with engine.connect() as conn:
+        conn.execute(text("SELECT 1"))
+
+
+async def is_available() -> bool:
+    """True if PostgreSQL answers a query within ``PING_TIMEOUT_S``."""
+    try:
+        await asyncio.wait_for(asyncio.to_thread(_ping_sync), timeout=PING_TIMEOUT_S)
+        return True
+    except Exception as e:
+        logger.warning("PostgreSQL is not available: %s", type(e).__name__)
+        return False
 
 
 def _insert_vital_sync(data: dict) -> Optional[int]:

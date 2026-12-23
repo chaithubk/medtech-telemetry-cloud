@@ -5,7 +5,7 @@ Moved from the root README.
 ## REST API Endpoints
 
 ```
-GET  /health                              - Service health check
+GET  /health                              - API, broker and database state (200 with status "degraded" when one is down)
 
 GET  /api/v1/vitals                       - Recent vitals (?limit=10&hours=24)
 GET  /api/v1/vitals/latest                - Most recent vital reading
