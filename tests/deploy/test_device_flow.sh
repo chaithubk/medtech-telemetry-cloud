@@ -42,8 +42,12 @@ if device_pub "$CLOUD_PASSWORD" /etc/ssl/cert.pem "$(reading wrong-ca)"; then fa
 echo "ok: a client that does not trust the certificate cannot connect"
 if (exec 3<> /dev/tcp/127.0.0.1/1883) 2> /dev/null; then fail "the unencrypted listener is reachable from the host"; fi
 echo "ok: the unencrypted listener is not published"
+if docker compose exec -T mqtt mosquitto_pub -q 1 -t medtech/vitals/latest -m "$(reading anonymous)"; then
+  fail "an anonymous client could connect"
+fi
 # The broker accepts and drops a denied publish, so prove it by what is stored below.
-docker compose exec -T mqtt mosquitto_pub -q 1 -t medtech/vitals/latest -m "$(reading anonymous)"
+api_password="$(sed -n 's/^MQTT_PASSWORD=//p' device-access/api.env)"
+docker compose exec -T mqtt mosquitto_pub -u medtech-api -P "$api_password" -q 1 -t medtech/vitals/latest -m "$(reading api)"
 
 device_pub "$CLOUD_PASSWORD" /access/ca.crt "$(reading device)"
 for _ in $(seq 1 15); do
@@ -52,8 +56,23 @@ for _ in $(seq 1 15); do
 done
 stored="$(sql "SELECT string_agg(patient_id, ',') FROM vitals")"
 [[ "$stored" == device ]] || fail "expected only the device's reading, stored: '${stored}'"
-echo "ok: the device's reading is stored, the anonymous one is not"
+echo "ok: the device's reading is stored; anonymous clients and the API cannot write"
 
 served="$(docker compose exec -T dashboard wget -qO- http://localhost/api/v1/vitals/latest)"
 [[ "$served" == *'"device"'* ]] || fail "dashboard serves: ${served}"
 echo "ok: the reading is served through the dashboard"
+
+# After a broker restart the device can be back before the API. Freeze the API so that it is.
+docker compose pause api
+docker compose restart mqtt
+for _ in $(seq 1 15); do
+  device_pub "$CLOUD_PASSWORD" /access/ca.crt "$(reading backlog)" && break
+  sleep 1
+done
+docker compose unpause api
+for _ in $(seq 1 60); do
+  [[ "$(sql "SELECT count(*) FROM vitals WHERE patient_id = 'backlog'")" == 1 ]] && break
+  sleep 1
+done
+[[ "$(sql "SELECT count(*) FROM vitals WHERE patient_id = 'backlog'")" == 1 ]] || fail "a reading sent before the API was back is lost"
+echo "ok: a reading sent before the API reconnects is stored"

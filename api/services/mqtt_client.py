@@ -91,7 +91,11 @@ class MQTTClient:
         self._inbox = asyncio.Queue()
         self._tasks = [loop.create_task(self._ingest()), loop.create_task(self._store())]
 
-        self._client = mqtt_lib.Client(clean_session=True)
+        # A persistent session and QoS 1: the broker queues readings while the API is away.
+        # After a broker restart a device can reconnect and resend its backlog first.
+        self._client = mqtt_lib.Client(client_id=settings.MQTT_CLIENT_ID, clean_session=False)
+        if settings.MQTT_USERNAME:
+            self._client.username_pw_set(settings.MQTT_USERNAME, settings.MQTT_PASSWORD)
         self._client.on_connect = self._on_connect
         self._client.on_disconnect = self._on_disconnect
         self._client.on_subscribe = self._on_subscribe
@@ -105,8 +109,8 @@ class MQTTClient:
         if rc == 0:
             self._connected = True
             logger.info(f"MQTT connected to {settings.MQTT_BROKER}:{settings.MQTT_PORT}")
-            r1, mid1 = client.subscribe(settings.MQTT_TOPIC_VITALS)
-            r2, mid2 = client.subscribe(settings.MQTT_TOPIC_PREDICTIONS)
+            r1, mid1 = client.subscribe(settings.MQTT_TOPIC_VITALS, qos=1)
+            r2, mid2 = client.subscribe(settings.MQTT_TOPIC_PREDICTIONS, qos=1)
             logger.info(
                 f"Subscribed to {settings.MQTT_TOPIC_VITALS} (rc={r1},mid={mid1}) and {settings.MQTT_TOPIC_PREDICTIONS} (rc={r2},mid={mid2})"
             )
