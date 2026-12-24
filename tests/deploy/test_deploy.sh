@@ -21,6 +21,7 @@ reading="$(jq -c --slurpfile pin "$fixtures/contract-pin.json" \
   "$fixtures/vitals.example.json")"
 
 scripts/deploy.sh
+expect "stylesheet type" "$(curl -fsS -o /dev/null -w '%{content_type}' http://127.0.0.1:3000/static/style.css)" text/css
 docker compose exec -T mqtt mosquitto_pub -t medtech/vitals/latest -m "$reading"
 for _ in $(seq 1 15); do
   [[ "$(sql "SELECT count(*) FROM vitals")" == 1 ]] && break
