@@ -10,11 +10,9 @@ GET  /health                              - API, broker and database state (200 
 GET  /api/v1/vitals                       - Recent vitals (?limit=10&hours=24)
 GET  /api/v1/vitals/latest                - Most recent vital reading
 GET  /api/v1/vitals/{id}                  - Vital by ID
-POST /api/v1/vitals                       - Ingest vital (non-MQTT path)
 
 GET  /api/v1/predictions                  - Recent predictions (?limit=10&hours=24)
 GET  /api/v1/predictions/latest           - Most recent prediction
-POST /api/v1/predictions                  - Ingest prediction (non-MQTT path)
 
 GET  /api/v1/analytics/summary            - Aggregated stats (?hours=24)
 GET  /api/v1/analytics/trends             - Time-series trend (?metric=hr&hours=24)
@@ -25,6 +23,8 @@ POST /api/v1/alerts/{id}/acknowledge      - Acknowledge an alert
 
 WS   /api/v1/stream                       - Real-time WebSocket stream
 ```
+
+Readings are ingested over MQTT only (`medtech/vitals/latest`, `medtech/predictions/sepsis`). To send test readings, run `scripts/publish_live_vitals.sh`.
 
 Full interactive docs: **http://localhost:8000/docs**
 
