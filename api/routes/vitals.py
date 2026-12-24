@@ -2,7 +2,6 @@
 
 from fastapi import APIRouter, Query, HTTPException
 from typing import Optional
-from api.models.mqtt_payload import VitalPayload
 from api.services import database
 
 router = APIRouter()
@@ -33,14 +32,3 @@ async def get_vital(vital_id: int):
     if vital is None:
         raise HTTPException(status_code=404, detail=f"Vital {vital_id} not found")
     return vital
-
-
-@router.post("/vitals", tags=["vitals"])
-async def create_vital(vital: VitalPayload):
-    """Ingest vital reading directly (non-MQTT path)."""
-    vital_dict = vital.model_dump()
-    vital_id = await database.insert_vital(vital_dict)
-    if vital_id:
-        await database.write_vital_to_influx(vital_dict)
-        return {"status": "created", "id": vital_id}
-    return {"status": "duplicate", "message": "Vital with this timestamp already exists"}

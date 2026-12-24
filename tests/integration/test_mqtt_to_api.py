@@ -1,6 +1,6 @@
 """Integration tests: MQTT → DB → API data flow.
 
-These tests require PostgreSQL and (optionally) an MQTT broker.
+These tests require PostgreSQL and an MQTT broker.
 They are skipped automatically when services are unavailable.
 """
 
@@ -26,70 +26,68 @@ def db_available():
 
 
 @pytest.fixture(scope="module")
-def api_client():
+def api_client(db_available, mqtt_simulator):
+    """API with its MQTT subscriber running and connected."""
+    if not db_available:
+        pytest.skip("PostgreSQL not available")
+
     from api.main import app
 
-    return TestClient(app)
+    with TestClient(app) as client:
+        _wait_for(lambda: client.get("/health").json()["mqtt"] == "connected")
+        yield client
 
 
-class TestDirectInsertAndRetrieve:
-    """Tests that bypass MQTT and insert data directly via the REST POST endpoints."""
+def _wait_for(check, timeout: float = 15.0):
+    """Poll until ``check`` returns something truthy, and return it."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = check()
+        if result:
+            return result
+        time.sleep(0.1)
+    pytest.fail(f"Condition not met within {timeout} s")
 
-    def test_vital_insert_and_retrieve(self, api_client, db_available, sample_vital):
-        if not db_available:
-            pytest.skip("PostgreSQL not available")
 
-        # Insert
-        resp = api_client.post("/api/v1/vitals", json=sample_vital)
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["status"] in ("created", "duplicate")
+def _stored(client, path: str, timestamp: int):
+    """Return the stored row with this timestamp, waiting for MQTT ingest to write it."""
+    return _wait_for(
+        lambda: next(
+            (r for r in client.get(f"{path}?limit=100").json() if r["timestamp"] == timestamp),
+            None,
+        )
+    )
 
-        # Retrieve list
-        resp = api_client.get("/api/v1/vitals?limit=1")
-        assert resp.status_code == 200
-        records = resp.json()
-        assert isinstance(records, list)
 
-    def test_prediction_insert_and_retrieve(self, api_client, db_available, sample_prediction):
-        if not db_available:
-            pytest.skip("PostgreSQL not available")
+class TestMqttIngestAndRetrieve:
+    """Readings published over MQTT are stored and served by the GET routes."""
 
-        resp = api_client.post("/api/v1/predictions", json=sample_prediction)
-        assert resp.status_code == 200
+    def test_vital_publish_and_retrieve(self, api_client, mqtt_simulator):
+        sent = mqtt_simulator.publish_vital(hr=82.0, source="integration-test")
 
-        resp = api_client.get("/api/v1/predictions?limit=1")
-        assert resp.status_code == 200
-        assert isinstance(resp.json(), list)
+        row = _stored(api_client, "/api/v1/vitals", sent["timestamp"])
+        assert row["hr"] == 82.0
+        assert row["source"] == "integration-test"
 
-    def test_analytics_summary_returns_structure(self, api_client, db_available):
-        if not db_available:
-            pytest.skip("PostgreSQL not available")
+        by_id = api_client.get(f"/api/v1/vitals/{row['id']}")
+        assert by_id.status_code == 200
+        assert by_id.json()["timestamp"] == sent["timestamp"]
 
+        assert api_client.get("/api/v1/vitals/latest").status_code == 200
+
+    def test_prediction_publish_and_retrieve(self, api_client, mqtt_simulator):
+        sent = mqtt_simulator.publish_prediction(risk_score=25.0, risk_level="LOW")
+
+        row = _stored(api_client, "/api/v1/predictions", sent["timestamp_ms"])
+        assert row["risk_score"] == 25.0
+        assert row["risk_level"] == "LOW"
+
+        assert api_client.get("/api/v1/predictions/latest").status_code == 200
+
+    def test_analytics_summary_returns_structure(self, api_client):
         resp = api_client.get("/api/v1/analytics/summary?hours=24")
         assert resp.status_code == 200
         data = resp.json()
         assert "vital_count" in data
         assert "period_hours" in data
         assert data["period_hours"] == 24
-
-    def test_latest_vital_after_insert(self, api_client, db_available):
-        if not db_available:
-            pytest.skip("PostgreSQL not available")
-
-        vital = {
-            "timestamp": int(time.time() * 1000) - 500,
-            "hr": 82.0,
-            "bp_sys": 125.0,
-            "bp_dia": 82.0,
-            "o2_sat": 97.5,
-            "temperature": 37.1,
-            "quality": "good",
-            "source": "integration-test",
-        }
-        resp = api_client.post("/api/v1/vitals", json=vital)
-        assert resp.status_code == 200
-
-        resp = api_client.get("/api/v1/vitals/latest")
-        # Either 200 with data or 404 if DB was empty and insert was duplicate
-        assert resp.status_code in (200, 404)

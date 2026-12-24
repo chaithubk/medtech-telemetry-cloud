@@ -2,7 +2,6 @@
 
 from fastapi import APIRouter, Query, HTTPException
 from typing import Optional
-from api.models.mqtt_payload import PredictionPayload
 from api.services import database
 
 router = APIRouter()
@@ -24,14 +23,3 @@ async def get_latest_prediction():
     if pred is None:
         raise HTTPException(status_code=404, detail="No predictions found")
     return pred
-
-
-@router.post("/predictions", tags=["predictions"])
-async def create_prediction(prediction: PredictionPayload):
-    """Ingest prediction directly (non-MQTT path)."""
-    pred_dict = prediction.model_dump()
-    pred_id = await database.insert_prediction(pred_dict)
-    if pred_id:
-        await database.write_prediction_to_influx(pred_dict)
-        return {"status": "created", "id": pred_id}
-    return {"status": "duplicate", "message": "Prediction with this timestamp already exists"}

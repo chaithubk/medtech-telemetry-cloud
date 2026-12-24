@@ -7,7 +7,7 @@
 | **Repo** | `chaithubk/medtech-telemetry-cloud` |
 | **Author** | MedTech R&D |
 | **Status** | Active |
-| **Last Updated** | 2026-05-13 |
+| **Last Updated** | 2026-12-24 |
 
 > **Zero PHI Declaration:** All data ingested by this cloud backend originates from the MedTech Vitals Publisher using fully synthetic, Synthea-modeled profiles. No real patient data, PHI, or PII is collected, processed, stored, or transmitted. This service is an educational R&D prototype only. In a production system, this backend would require a formal HIPAA Business Associate Agreement (BAA), end-to-end encryption, and de-identification pipeline before any real patient data could be ingested.
 
@@ -78,14 +78,12 @@ It is architecturally decoupled from device inference: devices operate fully off
 
 ### In Scope
 
+- MQTT ingestion of vitals and prediction events (subscribes to device topics; no HTTP write path)
 - FastAPI REST backend for:
-  - Vitals ingestion endpoint
-  - Prediction event ingestion endpoint
   - Population health query API
   - Model performance metrics API
 - InfluxDB time-series storage for vitals
 - PostgreSQL relational storage for prediction events, model versions, device registry
-- MQTT bridge consumer (subscribes to device topics, POSTs to FastAPI)
 - FHIR R4 `RiskAssessment` export endpoint
 - Multi-tenant data isolation (by hospital/unit ID)
 - Role-based access control (clinician, analyst, admin)
@@ -103,21 +101,25 @@ It is architecturally decoupled from device inference: devices operate fully off
 
 ## 6. Functional Requirements
 
-### FR-001: Vitals Ingestion API
+### FR-001: Vitals Ingestion
 
-`POST /api/v1/vitals` MUST:
+The MQTT subscriber on `medtech/vitals/latest` MUST:
 - Accept the telemetry contract vitals payload
 - Validate against the versioned telemetry contract schema
 - Write to InfluxDB with tags: `device_id`, `hospital_id`, `unit_id`
-- Return HTTP 201 on success, HTTP 422 on schema validation failure
+- Drop and log a payload that fails validation
 
-### FR-002: Prediction Event Ingestion API
+The REST API MUST NOT accept vitals.
 
-`POST /api/v1/predictions` MUST:
+### FR-002: Prediction Event Ingestion
+
+The MQTT subscriber on `medtech/predictions/sepsis` MUST:
 - Accept the telemetry contract prediction payload
 - Validate against the telemetry contract prediction schema
 - Write to PostgreSQL `prediction_events` table with: `device_id`, `hospital_id`, `model_version`, `risk_level`, `risk_score`, `confidence`, `model_latency_ms`, `timestamp`
-- Return HTTP 201 on success
+- Drop and log a payload that fails validation
+
+The REST API MUST NOT accept predictions.
 
 ### FR-003: Population Health Query API
 

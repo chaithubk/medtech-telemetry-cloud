@@ -42,7 +42,7 @@ app.include_router(stream.router, prefix="/api/v1", tags=["stream"])
 
 @app.exception_handler(StorageError)
 async def storage_error(request: Request, exc: StorageError):
-    """A failed write is an error, not a duplicate."""
+    """Report a storage failure as 503."""
     logger.error("Storage error on %s %s: %s", request.method, request.url.path, exc)
     return JSONResponse(status_code=503, content={"detail": "Storage unavailable"})
 
