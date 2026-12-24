@@ -2,3 +2,6 @@
 user medtech-device
 topic write medtech/vitals/latest
 topic write medtech/predictions/sepsis
+
+user medtech-api
+topic read medtech/#

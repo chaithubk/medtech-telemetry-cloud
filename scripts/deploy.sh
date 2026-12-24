@@ -49,6 +49,11 @@ fi
 if [[ "${1:-}" == --device && ! -d device-access ]]; then
   scripts/create-device-access.sh
 fi
+# Written by versions before the API had a login.
+if [[ "${1:-}" == --device && ! -f device-access/api.env ]]; then
+  echo "device-access/ is from an older version: delete it, deploy again and reconnect the device." >&2
+  exit 1
+fi
 
 # The API upgrades the schema at startup and older versions cannot write to the
 # upgraded one. Stop it before the backup so that no reading lands after it.

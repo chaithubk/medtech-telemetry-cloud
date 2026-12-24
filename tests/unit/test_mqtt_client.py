@@ -252,3 +252,17 @@ class TestBroadcast:
         await stream.broadcast({"type": "vital"})
         healthy.send_text.assert_awaited_once()
         assert stream._clients == {healthy}
+
+
+async def test_broker_keeps_readings_while_the_api_is_away(running_client):
+    """The broker only queues for a named, persistent session subscribed with QoS 1."""
+    from api.services import mqtt_client as module
+
+    client, paho = running_client
+    paho.subscribe.return_value = (0, 1)
+    client._on_connect(paho, None, {}, 0)
+
+    module.mqtt_lib.Client.assert_called_once_with(
+        client_id="medtech-telemetry-cloud", clean_session=False
+    )
+    assert [c.kwargs for c in paho.subscribe.call_args_list] == [{"qos": 1}, {"qos": 1}]

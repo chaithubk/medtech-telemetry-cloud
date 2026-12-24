@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     # MQTT
     MQTT_BROKER: str = "localhost"
     MQTT_PORT: int = 1883
+    # Broker login; empty connects without one
+    MQTT_USERNAME: str = ""
+    MQTT_PASSWORD: str = ""
+    # Names the session in which the broker keeps readings while the API is away.
+    # Two APIs on one broker need different names.
+    MQTT_CLIENT_ID: str = "medtech-telemetry-cloud"
     MQTT_TOPIC_VITALS: str = "medtech/vitals/latest"
     MQTT_TOPIC_PREDICTIONS: str = "medtech/predictions/sepsis"
 

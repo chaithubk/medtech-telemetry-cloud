@@ -8,7 +8,12 @@ services:
     volumes:
       - ./config/mosquitto-device.conf:/mosquitto/config/mosquitto.conf:ro
       - ./config/mosquitto-device.acl:/mosquitto/config/device.acl:ro
-      - ./config/mosquitto-reader.acl:/mosquitto/config/reader.acl:ro
       - ./device-access/server.key:/mosquitto/config/server.key:ro
       - ./device-access/server.crt:/mosquitto/config/server.crt:ro
       - ./device-access/passwd:/mosquitto/config/passwd:ro
+    # The base check reads a topic without a login.
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "1883"]
+
+  api:
+    env_file: ./device-access/api.env
