@@ -38,3 +38,6 @@ The cloud no longer raises or acknowledges anything; the device owns its alarms.
 | `POST /api/v1/alerts/{id}/acknowledge` | Acknowledge on the bedside screen; the event appears in the history |
 | `alert` messages on `/api/v1/stream` | `alarm_event` messages |
 | `ALERT_RISK_THRESHOLD`, `ALERT_RISK_MEDIUM_THRESHOLD` | Alarm limits are configured on the device |
+| CORS headers for any website | Open the dashboard, or put your page behind the same host name as the API |
+
+`/api/v1/stream` refuses a browser page served from another host name. Programs that send no `Origin` header are not affected.

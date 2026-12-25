@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from typing import Set
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -38,9 +39,24 @@ def setup_broadcaster():
     mqtt_service.set_ws_broadcaster(broadcast)
 
 
+def _is_same_host(websocket: WebSocket) -> bool:
+    """Refuse other websites: browsers send Origin and do not apply CORS to WebSockets.
+
+    Ports are not compared because the dashboard proxy forwards the host name only.
+    """
+    origin = websocket.headers.get("origin")
+    if origin is None:
+        return True  # not a browser
+    return urlsplit(origin).hostname == websocket.url.hostname
+
+
 @router.websocket("/stream")
 async def websocket_stream(websocket: WebSocket):
     """Real-time WebSocket stream delivering vitals and predictions as they arrive via MQTT."""
+    if not _is_same_host(websocket):
+        logger.warning("Refused a WebSocket from another website")
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     _clients.add(websocket)
     logger.info(f"WebSocket client connected. Total clients: {len(_clients)}")
