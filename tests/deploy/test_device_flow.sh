@@ -58,6 +58,16 @@ stored="$(sql "SELECT string_agg(patient_id, ',') FROM vitals")"
 [[ "$stored" == device ]] || fail "expected only the device's reading, stored: '${stored}'"
 echo "ok: the device's reading is stored; anonymous clients and the API cannot write"
 
+docker run --rm --network host -v "$PWD/device-access/device:/access:ro" "$image" \
+  mosquitto_pub -h 127.0.0.1 -p "$CLOUD_PORT" --cafile /access/ca.crt -u "$CLOUD_USERNAME" -P "$CLOUD_PASSWORD" \
+  -q 1 -t medtech/alarms/events -m "$(jq -c . "$fixtures/alarm-event.example.json")"
+for _ in $(seq 1 15); do
+  [[ "$(sql "SELECT count(*) FROM alarm_events")" == 1 ]] && break
+  sleep 1
+done
+[[ "$(sql "SELECT event FROM alarm_events")" == ACKNOWLEDGED ]] || fail "the device's alarm event is not stored"
+echo "ok: the device's alarm event is stored"
+
 served="$(docker compose exec -T dashboard wget -qO- http://localhost/api/v1/vitals/latest)"
 [[ "$served" == *'"device"'* ]] || fail "dashboard serves: ${served}"
 echo "ok: the reading is served through the dashboard"

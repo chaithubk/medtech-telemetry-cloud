@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     MQTT_CLIENT_ID: str = "medtech-telemetry-cloud"
     MQTT_TOPIC_VITALS: str = "medtech/vitals/latest"
     MQTT_TOPIC_PREDICTIONS: str = "medtech/predictions/sepsis"
+    MQTT_TOPIC_ALARM_EVENTS: str = "medtech/alarms/events"
 
     # PostgreSQL
     POSTGRES_USER: str = "medtech"
@@ -38,11 +39,6 @@ class Settings(BaseSettings):
     INFLUXDB_BUCKET: str = "telemetry"
     INFLUXDB_ORG: str = "medtech"
     INFLUXDB_TOKEN: str = ""
-
-    # Alert thresholds
-    ALERT_RISK_THRESHOLD: float = 70.0
-    # Match medtech-telemetry-contract risk_level bands: LOW < 30, MODERATE 30-70, HIGH > 70
-    ALERT_RISK_MEDIUM_THRESHOLD: float = 30.0
 
     # Logging – env var is LOGLEVEL for backward-compat; also accepts LOG_LEVEL
     LOG_LEVEL: str = Field(

@@ -14,7 +14,6 @@ docker compose exec api pytest tests/unit -v
 
 # Run a specific test module
 docker compose exec api pytest tests/unit/test_api_endpoints.py -v
-docker compose exec api pytest tests/unit/test_alert_engine.py -v
 docker compose exec api pytest tests/unit/test_mqtt_payloads.py -v
 docker compose exec api pytest tests/unit/test_mqtt_client.py -v
 docker compose exec api pytest tests/unit/test_database.py -v

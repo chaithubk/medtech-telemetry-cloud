@@ -39,12 +39,12 @@ class TestHealthEndpoint:
 
 
 class TestStorageErrors:
-    @patch("api.routes.alerts.database.acknowledge_alert", new_callable=AsyncMock)
-    def test_failed_write_returns_503(self, mock_db, client):
+    @patch("api.routes.alarms.database.get_alarm_events", new_callable=AsyncMock)
+    def test_storage_failure_returns_503(self, mock_db, client):
         from api.services.database import StorageUnavailable
 
         mock_db.side_effect = StorageUnavailable("OperationalError")
-        response = client.post("/api/v1/alerts/1/acknowledge")
+        response = client.get("/api/v1/alarms/events")
         assert response.status_code == 503
 
 
@@ -68,14 +68,14 @@ class TestNoHttpIngest:
         assert response.status_code == 405
         mock_insert.assert_not_awaited()
 
-    def test_acknowledge_is_the_only_write_route(self, client):
+    def test_there_is_no_write_route(self, client):
         writes = {
             (method, path)
             for path, operations in client.get("/openapi.json").json()["paths"].items()
             for method in operations
             if method != "get"
         }
-        assert writes == {("post", "/api/v1/alerts/{alert_id}/acknowledge")}
+        assert writes == set()
 
 
 class TestVitalsEndpoints:
@@ -208,34 +208,10 @@ class TestAnalyticsEndpoints:
         assert response.status_code == 400
 
 
-class TestAlertsEndpoints:
-    @patch("api.routes.alerts.database.get_alerts", new_callable=AsyncMock)
-    def test_get_alerts_returns_list(self, mock_db, client):
-        mock_db.return_value = [
-            {"id": 1, "alert_type": "hr_high", "severity": "MEDIUM", "acknowledged": False}
-        ]
-        response = client.get("/api/v1/alerts")
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data) == 1
-        assert data[0]["severity"] == "MEDIUM"
-
-    @patch("api.routes.alerts.database.get_alerts", new_callable=AsyncMock)
-    def test_get_alerts_filtered_unacknowledged(self, mock_db, client):
-        mock_db.return_value = []
-        client.get("/api/v1/alerts?acknowledged=false")
-        mock_db.assert_called_once_with(limit=20, acknowledged=False)
-
-    @patch("api.routes.alerts.database.acknowledge_alert", new_callable=AsyncMock)
-    def test_acknowledge_alert_returns_200(self, mock_db, client):
-        mock_db.return_value = True
-        response = client.post("/api/v1/alerts/1/acknowledge")
-        assert response.status_code == 200
-        assert response.json()["status"] == "acknowledged"
-        assert response.json()["id"] == 1
-
-    @patch("api.routes.alerts.database.acknowledge_alert", new_callable=AsyncMock)
-    def test_acknowledge_nonexistent_alert_returns_404(self, mock_db, client):
-        mock_db.return_value = False
-        response = client.post("/api/v1/alerts/999/acknowledge")
-        assert response.status_code == 404
+class TestAlarmEvents:
+    @patch("api.routes.alarms.database.get_alarm_events", new_callable=AsyncMock)
+    def test_history_is_served_in_pages(self, mock_db, client):
+        mock_db.return_value = [{"id": 7, "event": "RAISED"}]
+        response = client.get("/api/v1/alarms/events?limit=1&before_id=8")
+        assert response.json() == [{"id": 7, "event": "RAISED"}]
+        mock_db.assert_awaited_once_with(limit=1, before_id=8)

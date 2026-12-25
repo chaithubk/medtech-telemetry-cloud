@@ -30,9 +30,28 @@ Moved from the root README. The payload format itself is owned by the telemetry 
 ```
 
 
+### Example Payload — Alarm events
+
+```json
+{
+  "version": "3.1.0",
+  "writer_session_id": "edge-7c1e",
+  "sequence": 7,
+  "timestamp_ms": 1766600040000,
+  "event": "ACKNOWLEDGED",
+  "alarm_id": "a-0001",
+  "condition": "SEPSIS_RISK_HIGH",
+  "priority": "MEDIUM",
+  "patient_id": "demo-sepsis-001",
+  "ack_id": "k-0001",
+  "actor_id": "user-01",
+  "reason": null
+}
+```
+
 ## Contract version rule (ADR 0003)
 
-MQTT vitals are checked against the pinned contract version before validation
+MQTT vitals and alarm events are checked against the pinned contract version before validation
 (`api/services/mqtt_client.py`, helper `api/contract_compat.py`, copied unchanged from
 `medtech-telemetry-contract/helpers/python/`; shared vectors in `tests/vectors/`):
 

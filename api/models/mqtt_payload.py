@@ -1,6 +1,6 @@
 """Pydantic models for MQTT payload validation."""
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -125,3 +125,34 @@ class PredictionPayload(BaseModel):
         if v.upper() not in VALID_RISK_LEVELS:
             raise ValueError(f"risk_level must be one of {sorted(VALID_RISK_LEVELS)}")
         return v.upper()
+
+
+class AlarmEventPayload(BaseModel):
+    """One alarm transition, decided on the device (telemetry-contract alarm-event v3.1.0)."""
+
+    version: str
+    writer_session_id: str = Field(min_length=1, max_length=64)
+    sequence: int = Field(ge=0)
+    timestamp_ms: int = Field(ge=0)
+    event: Literal["RAISED", "CLEARED", "ACKNOWLEDGED", "ENDED", "ACK_REJECTED"]
+    alarm_id: str = Field(min_length=1, max_length=64)
+    # An open code: the contract lets the device add conditions.
+    condition: Optional[str] = Field(pattern=r"^[A-Z][A-Z0-9_]{0,63}$")
+    priority: Optional[Literal["HIGH", "MEDIUM", "LOW"]]
+    patient_id: Optional[str] = Field(min_length=1)
+    ack_id: Optional[str] = Field(min_length=1, max_length=64)
+    actor_id: Optional[str] = Field(min_length=1, max_length=64)
+    reason: Optional[Literal["UNKNOWN_ALARM", "PATIENT_MISMATCH", "EXPIRED", "ALREADY_ACKED"]]
+
+    @model_validator(mode="after")
+    def fields_match_the_event(self) -> "AlarmEventPayload":
+        """The contract's conditional rules: who acknowledged, and why it was refused."""
+        by_user = self.event in ("ACKNOWLEDGED", "ACK_REJECTED")
+        rejected = self.event == "ACK_REJECTED"
+        if any((value is not None) != by_user for value in (self.ack_id, self.actor_id)):
+            raise ValueError(f"ack_id and actor_id do not fit {self.event}")
+        if (self.reason is not None) != rejected:
+            raise ValueError(f"reason does not fit {self.event}")
+        if not rejected and (self.condition is None or self.priority is None):
+            raise ValueError(f"{self.event} needs condition and priority")
+        return self

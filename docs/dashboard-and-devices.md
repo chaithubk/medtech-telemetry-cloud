@@ -10,13 +10,15 @@ Visit: http://localhost:3000
 Displays:
 - Real-time vital readings (updates via WebSocket) with the patient, sample time and age
 - Latest sepsis risk prediction for that patient
-- Alerts as they are raised, marked "not stored yet" until they are in PostgreSQL
+- Alarm history from the device, each event marked "not stored yet" until it is in PostgreSQL
 - Broker and database state
 - Historical trend charts
 - Summary statistics
 ```
 
 Readings older than 30 s are greyed out and marked stale, and the risk is hidden. The age is based on the server clock, so a wrong browser clock does not hide old data.
+
+The alarm history is a record, not an alarm display: the device raises alarms and they are acknowledged on its bedside screen.
 
 ### Live Changing Demo Data
 

@@ -1,0 +1,14 @@
+{
+  "version": "3.1.0",
+  "writer_session_id": "edge-7c1e",
+  "sequence": 7,
+  "timestamp_ms": 1766600040000,
+  "event": "ACKNOWLEDGED",
+  "alarm_id": "a-0001",
+  "condition": "SEPSIS_RISK_HIGH",
+  "priority": "MEDIUM",
+  "patient_id": "demo-sepsis-001",
+  "ack_id": "k-0001",
+  "actor_id": "user-01",
+  "reason": null
+}

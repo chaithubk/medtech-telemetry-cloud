@@ -18,13 +18,23 @@ GET  /api/v1/analytics/summary            - Aggregated stats (?hours=24)
 GET  /api/v1/analytics/trends             - Time-series trend (?metric=hr&hours=24)
                                             metric: hr | bp_sys | bp_dia | o2_sat | temperature
 
-GET  /api/v1/alerts                       - List alerts (?limit=20&acknowledged=false)
-POST /api/v1/alerts/{id}/acknowledge      - Acknowledge an alert
+GET  /api/v1/alarms/events                - Alarm history, newest first (?limit=20&before_id=120)
 
 WS   /api/v1/stream                       - Real-time WebSocket stream
 ```
 
-Readings are ingested over MQTT only (`medtech/vitals/latest`, `medtech/predictions/sepsis`). To send test readings, run `scripts/publish_live_vitals.sh`.
+Readings are ingested over MQTT only (`medtech/vitals/latest`, `medtech/predictions/sepsis`, `medtech/alarms/events`). To send test readings, run `scripts/publish_live_vitals.sh`.
 
 Full interactive docs: **http://localhost:8000/docs**
 
+
+## Changed in 3.0.0
+
+The cloud no longer raises or acknowledges anything; the device owns its alarms.
+
+| Removed | Use instead |
+|---|---|
+| `GET /api/v1/alerts` | `GET /api/v1/alarms/events` |
+| `POST /api/v1/alerts/{id}/acknowledge` | Acknowledge on the bedside screen; the event appears in the history |
+| `alert` messages on `/api/v1/stream` | `alarm_event` messages |
+| `ALERT_RISK_THRESHOLD`, `ALERT_RISK_MEDIUM_THRESHOLD` | Alarm limits are configured on the device |

@@ -15,6 +15,14 @@
         "examples/predictions/predictions.example.json": "prediction.example.json",
         "schemas/predictions/predictions.schema.json": "predictions.schema.json"
       }
+    },
+    "alarms": {
+      "tag": "v3.1.0",
+      "commit_sha": "ddd42db074e551ee05deb379f9f77538ff0fd9a3",
+      "files": {
+        "examples/alarms/alarm-event.example.json": "alarm-event.example.json",
+        "schemas/alarms/alarm-event.schema.json": "alarm-event.schema.json"
+      }
     }
   }
 }

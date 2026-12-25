@@ -166,7 +166,7 @@ Every API call MUST be logged with: `user_id`, `endpoint`, `method`, `timestamp`
 | **HL7 v2.x ORU^R01** | Inbound MQTT payloads are structurally equivalent to HL7 OBX observation segments, enabling straightforward HL7 v2.x bridge adapters for legacy hospital systems. |
 | **ISO 14971:2019** | Cloud-stored prediction events constitute post-market surveillance data. Audit logs and FHIR export constitute the post-market risk monitoring record. |
 | **HIPAA §164.312 (Technical Safeguards)** | Multi-tenant isolation, audit logging, and authentication requirements address HIPAA technical safeguard requirements. These are architectural controls, not post-hoc compliance add-ons. (Note: formal HIPAA compliance requires BAA and formal security assessment before any real PHI is processed.) |
-| **IEC 60601-1-8:2006+AMD1:2012** | The cloud backend MUST NOT introduce feedback latency that delays device alarm delivery. Architectural decoupling (MQTT bridge is async; device inference is local) is the risk control. |
+| **IEC 60601-1-8:2006+AMD1:2012+AMD2:2020** | The cloud backend MUST NOT introduce feedback latency that delays device alarm delivery. Architectural decoupling (MQTT bridge is async; device inference is local) is the risk control. |
 | **FDA Post-Market Surveillance Guidance** | Aggregated prediction event data, model version tracking, and performance metrics support the FDA's recommended post-market performance monitoring for AI/ML-based SaMD. |
 
 ---

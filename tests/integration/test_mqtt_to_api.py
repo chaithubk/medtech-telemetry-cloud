@@ -84,6 +84,21 @@ class TestMqttIngestAndRetrieve:
 
         assert api_client.get("/api/v1/predictions/latest").status_code == 200
 
+    def test_alarm_events_are_kept_once_and_in_order(self, api_client, mqtt_simulator):
+        session = f"test-{time.time_ns()}"
+        sent = [
+            mqtt_simulator.publish_alarm_event(writer_session_id=session, sequence=n)
+            for n in (1, 1, 2)
+        ]
+
+        def stored():
+            rows = api_client.get("/api/v1/alarms/events?limit=100").json()
+            own = [r for r in rows if r["writer_session_id"] == session]
+            return own if own and own[0]["sequence"] == 2 else None
+
+        newest, oldest = _wait_for(stored)
+        assert newest.items() >= sent[2].items() and oldest.items() >= sent[0].items()
+
     def test_analytics_summary_returns_structure(self, api_client):
         resp = api_client.get("/api/v1/analytics/summary?hours=24")
         assert resp.status_code == 200

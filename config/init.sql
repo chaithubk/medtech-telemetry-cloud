@@ -31,21 +31,34 @@ CREATE TABLE IF NOT EXISTS predictions (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Alerts table
-CREATE TABLE IF NOT EXISTS alerts (
-    id SERIAL PRIMARY KEY,
-    vital_id INT REFERENCES vitals(id),
-    prediction_id INT REFERENCES predictions(id),
-    -- Kept on the alert itself: it must identify the patient even if the reading was not stored.
+-- Alarm history: what the device's alarm engine reported, never changed afterwards.
+CREATE TABLE IF NOT EXISTS alarm_events (
+    id BIGSERIAL PRIMARY KEY,
+    writer_session_id TEXT NOT NULL,
+    sequence BIGINT NOT NULL,
+    timestamp_ms BIGINT NOT NULL,
+    event TEXT NOT NULL,
+    alarm_id TEXT NOT NULL,
+    condition TEXT,
+    priority TEXT,
     patient_id TEXT,
-    sample_timestamp BIGINT,
-    alert_type VARCHAR(100) NOT NULL,
-    message TEXT,
-    severity VARCHAR(50),
-    acknowledged BOOLEAN DEFAULT FALSE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    acknowledged_at TIMESTAMP
+    ack_id TEXT,
+    actor_id TEXT,
+    reason TEXT,
+    version TEXT NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- A redelivered message is stored once; a missing sequence is a lost event.
+    UNIQUE (writer_session_id, sequence)
 );
+CREATE OR REPLACE FUNCTION refuse_alarm_event_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'alarm_events is append-only';
+END
+$$;
+DROP TRIGGER IF EXISTS alarm_events_append_only ON alarm_events;
+CREATE TRIGGER alarm_events_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON alarm_events
+    FOR EACH STATEMENT EXECUTE FUNCTION refuse_alarm_event_change();
 
 -- Sessions table (for future auth)
 CREATE TABLE IF NOT EXISTS sessions (
@@ -67,8 +80,6 @@ CREATE INDEX IF NOT EXISTS idx_vitals_timestamp ON vitals(timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_vitals_created_at ON vitals(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_predictions_timestamp ON predictions(timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_predictions_created_at ON predictions(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_alerts_created_at ON alerts(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_alerts_severity ON alerts(severity);
 
 -- Views for aggregation
 CREATE OR REPLACE VIEW v_vitals_latest AS

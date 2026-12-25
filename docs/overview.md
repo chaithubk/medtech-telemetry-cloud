@@ -6,10 +6,10 @@ Moved from the root README.
 
 - **MQTT Ingestion** — Receives vitals and predictions from devices via Mosquitto
 - **Time-Series Storage** — InfluxDB for trend queries
-- **Relational Storage** — PostgreSQL for vitals, predictions, and alerts
+- **Relational Storage** — PostgreSQL for vitals, predictions, and alarm events
 - **REST API** — FastAPI with full OpenAPI docs at `/docs`
 - **Real-Time Streaming** — WebSocket endpoint pushes live updates to the dashboard
-- **Alert Engine** — Automatic threshold alerts stored in PostgreSQL. Thresholds in `api/services/alert_engine.py` are illustrative demo values, not NEWS2 or any clinical guideline
+- **Alarm History** — Append-only record of the alarm events the device reports. The cloud raises and acknowledges no alarms
 - **Web Dashboard** — Live visualization served by Nginx
 - **Docker Compose** — Single-command startup
 - **Zero Cost** — All open-source components, fully self-hosted
@@ -20,7 +20,7 @@ Moved from the root README.
 |-----------|-----------|---------|
 | Message Broker | Mosquitto (MQTT) | Device data ingestion |
 | Time-Series DB | InfluxDB 2.7 | Vital-sign trend queries |
-| Relational DB | PostgreSQL 15 | Vitals, predictions, alerts |
+| Relational DB | PostgreSQL 15 | Vitals, predictions, alarm events |
 | Cache / Session | Redis 7 | WebSocket session store |
 | API Server | Python 3.10 / FastAPI | REST + WebSocket endpoints |
 | Frontend | HTML / CSS / JavaScript | Web dashboard |

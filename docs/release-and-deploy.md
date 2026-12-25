@@ -62,7 +62,7 @@ QEMU guest: device broker -> medtech-cloud-bridge ==TLS, login==> 127.0.0.1:8883
 The first deploy creates `device-access/`: the broker's certificate and key, the API's login, and `device-access/device/` with the login and certificate for the device. Git ignores the folder; treat it as a secret.
 
 - **One source at a time.** `--device` and `--platform` cannot be combined, and there is one device login, so each topic keeps a single writer. Switching modes keeps the stored readings.
-- **Only the device can write**, and only `medtech/vitals/latest` and `medtech/predictions/sepsis`. The API reads over the Compose network with its own login, and anonymous clients are refused. Port 1883 is not published, so `scripts/publish_live_vitals.sh` does not work in this mode.
+- **Only the device can write**, and only `medtech/vitals/latest`, `medtech/predictions/sepsis` and `medtech/alarms/events`. The API reads over the Compose network with its own login, and anonymous clients are refused. Port 1883 is not published, so `scripts/publish_live_vitals.sh` does not work in this mode.
 - **Port 8883 listens on 127.0.0.1**, which a QEMU guest reaches as `10.0.2.2`. A device on the network needs another address in the certificate and the port mapping.
 - **Outages.** Readings taken while the cloud is down wait on the device and arrive when it returns. If the device is back before the API, the broker holds them.
 - **To replace the login or the certificate** (valid for 825 days), delete `device-access/`, deploy again and run `connect-cloud.sh` again.

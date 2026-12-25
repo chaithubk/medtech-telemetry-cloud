@@ -10,7 +10,7 @@ flowchart TD
 
     subgraph Cloud [MQTT Cloud Backend]
         B --> C[FastAPI Server]
-        C --> D[PostgreSQL - vitals, predictions, alerts]
+        C --> D[PostgreSQL - vitals, predictions, alarm events]
         C --> E[InfluxDB - time-series trends]
         C --> F[Redis - WebSocket session store]
         C -->|WebSocket broadcast| G[Web Dashboard - HTML/JS]
@@ -38,6 +38,7 @@ docker compose up --build      # add -d to run in the background
 |-------|-----------|-------------|
 | `medtech/vitals/latest` | Device → Cloud | Current vital readings |
 | `medtech/predictions/sepsis` | Device → Cloud | Sepsis risk predictions |
+| `medtech/alarms/events` | Device → Cloud | Alarm history: raised, cleared, acknowledged, ended |
 
 Example payloads are in [docs/payloads.md](docs/payloads.md).
 

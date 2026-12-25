@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from api.models.mqtt_payload import PredictionPayload, VitalPayload
+from api.models.mqtt_payload import AlarmEventPayload, PredictionPayload, VitalPayload
 
 CONTRACTS = Path(__file__).parent.parent / "fixtures" / "contracts"
 
@@ -71,3 +71,51 @@ class TestPredictionContract:
     def test_edge_tiers_accepted(self, level):
         payload = {**_load("prediction.example.json"), "risk_level": level}
         assert PredictionPayload(**payload).risk_level == level
+
+
+def _alarm_event(event: str) -> dict:
+    """A valid event of each kind, derived from the contract's ACKNOWLEDGED example."""
+    payload = {**_load("alarm-event.example.json"), "event": event}
+    if event == "ACK_REJECTED":
+        return {**payload, "condition": None, "priority": None, "reason": "UNKNOWN_ALARM"}
+    if event != "ACKNOWLEDGED":
+        payload.update(ack_id=None, actor_id=None)
+    return payload
+
+
+class TestAlarmEventContract:
+    schema = _load("alarm-event.schema.json")
+
+    def test_contract_example_is_kept_whole(self):
+        example = _load("alarm-event.example.json")
+        assert AlarmEventPayload(**example).model_dump() == example
+
+    @pytest.mark.parametrize("event", schema["properties"]["event"]["enum"])
+    def test_every_contract_event_is_accepted(self, event):
+        assert AlarmEventPayload(**_alarm_event(event)).event == event
+
+    @pytest.mark.parametrize("field", schema["required"])
+    def test_every_required_field_is_required(self, field):
+        payload = _load("alarm-event.example.json")
+        del payload[field]
+        with pytest.raises(ValidationError):
+            AlarmEventPayload(**payload)
+
+    def test_a_condition_the_cloud_does_not_know_is_kept(self):
+        payload = {**_alarm_event("RAISED"), "condition": "SOMETHING_NEW"}
+        assert AlarmEventPayload(**payload).condition == "SOMETHING_NEW"
+
+    @pytest.mark.parametrize(
+        "event,change",
+        [
+            ("ACKNOWLEDGED", {"actor_id": None}),
+            ("ACKNOWLEDGED", {"reason": "EXPIRED"}),
+            ("ACK_REJECTED", {"reason": None}),
+            ("RAISED", {"actor_id": "user-01"}),
+            ("RAISED", {"priority": None}),
+            ("RAISED", {"priority": "URGENT"}),
+        ],
+    )
+    def test_fields_that_do_not_fit_the_event_are_rejected(self, event, change):
+        with pytest.raises(ValidationError):
+            AlarmEventPayload(**{**_alarm_event(event), **change})

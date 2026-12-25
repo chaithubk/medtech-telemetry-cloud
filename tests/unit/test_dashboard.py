@@ -47,11 +47,11 @@ def prediction(patient="A", ts=NOW, level="HIGH"):
     }
 
 
-def routes(latest=None, latest_prediction=None, alerts=(), mqtt="connected", **extra):
+def routes(latest=None, latest_prediction=None, alarm_events=(), mqtt="connected", **extra):
     return {
         "/api/v1/vitals/latest": latest,
         "/api/v1/predictions/latest": latest_prediction,
-        "/api/v1/alerts": list(alerts),
+        "/api/v1/alarms/events": list(alarm_events),
         "/api/v1/analytics/trends": [],
         "/health": {"status": "healthy", "mqtt": mqtt, "database": "connected"},
         **extra,
@@ -124,24 +124,60 @@ def test_offline_api_claims_nothing():
     (page,) = run({"load": True, "routes": {}})
     assert page["apiStatus"] == "✗ Offline"
     assert page["mqttStatus"] == page["dbStatus"] == "Unknown"
-    assert page["alertsList"] == "⚠ Stored alerts are unavailable"
+    assert page["alarmEvents"] == "⚠ Stored alarm history is unavailable"
 
 
-def test_alert_is_shown_while_storage_is_down_and_once_after_it_is_stored():
-    alert = {
-        "alert_type": "o2_sat_low",
+def alarm_event(event="RAISED", sequence=1, **changes):
+    return {
+        "writer_session_id": "edge-1",
+        "sequence": sequence,
+        "timestamp_ms": NOW,
+        "event": event,
+        "condition": "SPO2_LOW",
+        "priority": "HIGH",
         "patient_id": "A",
-        "sample_timestamp": NOW,
-        "message": "Oxygen saturation low: 50.0",
-        "severity": "HIGH",
+        "actor_id": None,
+        "reason": None,
+        **changes,
     }
-    down = routes(**{"/api/v1/alerts": None})
-    stored = routes(alerts=[{**alert, "id": 1}])
-    _, live, back = run(
+
+
+def test_alarm_event_is_shown_while_storage_is_down_and_once_after_it_is_stored():
+    raised = alarm_event()
+    down = routes(**{"/api/v1/alarms/events": None})
+    stored = routes(alarm_events=[{**raised, "id": 1}])
+    _, live, repeated, back = run(
         {"load": True, "routes": down},
-        message("alert", alert),
+        message("alarm_event", raised),
+        message("alarm_event", raised),
         {"routes": stored, "advance_s": 15},
     )
-    assert "A: Oxygen saturation low: 50.0 (not stored yet)" in live["alertsList"]
-    assert live["alertCount"] == "1"
-    assert back["alertCount"] == "1" and "not stored yet" not in back["alertsList"]
+    text = "A: SpO₂ low: raised (high priority)"
+    assert live["alarmEvents"].endswith(f"{text} (not stored yet)")
+    assert repeated["alarmEvents"] == live["alarmEvents"]
+    assert back["alarmEvents"].endswith(text) and back["alarmEvents"].count(text) == 1
+
+
+def test_alarm_history_says_who_acknowledged_and_why_a_request_was_refused():
+    events = [
+        alarm_event("ENDED", 5),
+        alarm_event("ACKNOWLEDGED", 4, actor_id="nurse-01"),
+        alarm_event("ACK_REJECTED", 3, actor_id="nurse-02", reason="PATIENT_MISMATCH"),
+        alarm_event(
+            "ACK_REJECTED",
+            2,
+            actor_id="nurse-02",
+            reason="UNKNOWN_ALARM",
+            condition=None,
+            priority=None,
+            patient_id=None,
+        ),
+        alarm_event("CLEARED", 1),
+    ]
+    (page,) = run({"load": True, "routes": routes(alarm_events=events)})
+    ended, acknowledged, mismatch, unknown, cleared = page["alarmEvents"].split("|")
+    assert ended.endswith("A: SpO₂ low: ended")
+    assert acknowledged.endswith("A: SpO₂ low: acknowledged by nurse-01")
+    assert mismatch.endswith("acknowledgement by nurse-02 refused: patient mismatch")
+    assert unknown.endswith("Unknown alarm: acknowledgement by nurse-02 refused: unknown alarm")
+    assert cleared.endswith("A: SpO₂ low: condition cleared")

@@ -57,61 +57,23 @@ class TestHealthyPatientFlow:
         assert pred["risk_score"] == 20.0
 
 
-class TestTachycardiaAlert:
-    """Scenario 2: Tachycardia – HR > 120 → MEDIUM alert."""
+class TestAlarmHistory:
+    """Scenarios 2 and 3: the device raises an alarm and a nurse acknowledges it there."""
 
-    @patch("api.routes.alerts.database.get_alerts", new_callable=AsyncMock)
-    def test_tachycardia_alert_present(self, mock_alerts, api_client):
-        mock_alerts.return_value = [
-            {
-                "id": 1,
-                "vital_id": 10,
-                "prediction_id": None,
-                "alert_type": "hr_high",
-                "message": "Heart rate elevated: 135.0",
-                "severity": "MEDIUM",
-                "acknowledged": False,
-            }
+    @patch("api.routes.alarms.database.get_alarm_events", new_callable=AsyncMock)
+    def test_history_shows_who_acknowledged(self, mock_events, api_client):
+        mock_events.return_value = [
+            {"id": 2, "event": "ACKNOWLEDGED", "condition": "SPO2_LOW", "actor_id": "nurse-01"},
+            {"id": 1, "event": "RAISED", "condition": "SPO2_LOW", "actor_id": None},
         ]
-        resp = api_client.get("/api/v1/alerts?acknowledged=false")
-        assert resp.status_code == 200
-        alerts = resp.json()
-        assert len(alerts) > 0
-        alert = next(a for a in alerts if a["alert_type"] == "hr_high")
-        assert alert["severity"] == "MEDIUM"
-        assert "135" in alert["message"]
-
-
-class TestHighSepsisRiskAlert:
-    """Scenario 3: High sepsis risk → HIGH alert, acknowledgeable."""
-
-    @patch("api.routes.alerts.database.get_alerts", new_callable=AsyncMock)
-    def test_high_sepsis_alert_present(self, mock_alerts, api_client):
-        mock_alerts.return_value = [
-            {
-                "id": 2,
-                "vital_id": None,
-                "prediction_id": 5,
-                "alert_type": "sepsis_risk_high",
-                "message": "Sepsis risk HIGH: score=78.0",
-                "severity": "HIGH",
-                "acknowledged": False,
-            }
+        events = api_client.get("/api/v1/alarms/events").json()
+        assert [(e["event"], e["actor_id"]) for e in events] == [
+            ("ACKNOWLEDGED", "nurse-01"),
+            ("RAISED", None),
         ]
-        resp = api_client.get("/api/v1/alerts")
-        assert resp.status_code == 200
-        alerts = resp.json()
-        high = next(a for a in alerts if a["alert_type"] == "sepsis_risk_high")
-        assert high["severity"] == "HIGH"
-        assert high["acknowledged"] is False
 
-    @patch("api.routes.alerts.database.acknowledge_alert", new_callable=AsyncMock)
-    def test_alert_can_be_acknowledged(self, mock_ack, api_client):
-        mock_ack.return_value = True
-        resp = api_client.post("/api/v1/alerts/2/acknowledge")
-        assert resp.status_code == 200
-        assert resp.json()["status"] == "acknowledged"
-        assert resp.json()["id"] == 2
+    def test_the_cloud_cannot_acknowledge(self, api_client):
+        assert api_client.post("/api/v1/alerts/2/acknowledge").status_code == 404
 
 
 class TestTwentyFourHourAnalytics:
