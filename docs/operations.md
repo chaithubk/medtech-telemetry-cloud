@@ -30,9 +30,9 @@ docker compose ps
 
 ## Storage and database upgrades
 
-- Readings and alerts reach the dashboard first and are then written to PostgreSQL in order. If PostgreSQL is down, up to 20,000 readings wait in memory and are written when it returns. `storage_backlog` in `/health` shows how many are waiting; a restart of the API loses them.
-- If PostgreSQL refuses a reading, the alerts it raised are stored without it (`vital_id` or `prediction_id` is empty).
+- Readings and alarm events reach the dashboard first and are then written to PostgreSQL in order. If PostgreSQL is down, up to 20,000 readings wait in memory and are written when it returns. `storage_backlog` in `/health` shows how many are waiting; a restart of the API loses them.
 - Alarm events go to `alarm_events`, which is append-only: PostgreSQL refuses to change or delete a row. An event is stored once per `writer_session_id` and `sequence`. A gap in `sequence` within a session means an event was lost.
+- A database from before 3.0.0 keeps its `alerts` table. Nothing reads or writes it any more; query it with SQL or drop it.
 - `config/init.sql` only runs on a new volume. The API upgrades an older database at startup with `api/services/schema_upgrade.sql`. `scripts/deploy.sh` backs up first, because an older API version cannot write to the upgraded schema ([release and deploy](release-and-deploy.md)).
 
 ## Verify End-to-End

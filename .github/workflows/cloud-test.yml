@@ -158,7 +158,6 @@ jobs:
           test -f frontend/html/index.html && echo "  ✅ dashboard HTML"
           test -f api/services/mqtt_client.py  && echo "  ✅ mqtt_client.py"
           test -f api/services/database.py     && echo "  ✅ database.py"
-          test -f api/services/alert_engine.py && echo "  ✅ alert_engine.py"
           test -f api/models/mqtt_payload.py   && echo "  ✅ mqtt_payload.py"
           test -f tests/fixtures/mqtt_simulator.py && echo "  ✅ mqtt_simulator.py"
           test -f tests/unit/test_mqtt_payloads.py  && echo "  ✅ unit tests"

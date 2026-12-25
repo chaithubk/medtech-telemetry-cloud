@@ -10,7 +10,7 @@ flowchart TD
 
     subgraph Cloud [MQTT Cloud Backend]
         B --> C[FastAPI Server]
-        C --> D[PostgreSQL - vitals, predictions, alerts]
+        C --> D[PostgreSQL - vitals, predictions, alarm events]
         C --> E[InfluxDB - time-series trends]
         C --> F[Redis - WebSocket session store]
         C -->|WebSocket broadcast| G[Web Dashboard - HTML/JS]

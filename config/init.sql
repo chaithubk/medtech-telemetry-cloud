@@ -31,22 +31,6 @@ CREATE TABLE IF NOT EXISTS predictions (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Alerts table
-CREATE TABLE IF NOT EXISTS alerts (
-    id SERIAL PRIMARY KEY,
-    vital_id INT REFERENCES vitals(id),
-    prediction_id INT REFERENCES predictions(id),
-    -- Kept on the alert itself: it must identify the patient even if the reading was not stored.
-    patient_id TEXT,
-    sample_timestamp BIGINT,
-    alert_type VARCHAR(100) NOT NULL,
-    message TEXT,
-    severity VARCHAR(50),
-    acknowledged BOOLEAN DEFAULT FALSE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    acknowledged_at TIMESTAMP
-);
-
 -- Alarm history: what the device's alarm engine reported, never changed afterwards.
 CREATE TABLE IF NOT EXISTS alarm_events (
     id BIGSERIAL PRIMARY KEY,
@@ -96,8 +80,6 @@ CREATE INDEX IF NOT EXISTS idx_vitals_timestamp ON vitals(timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_vitals_created_at ON vitals(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_predictions_timestamp ON predictions(timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_predictions_created_at ON predictions(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_alerts_created_at ON alerts(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_alerts_severity ON alerts(severity);
 
 -- Views for aggregation
 CREATE OR REPLACE VIEW v_vitals_latest AS

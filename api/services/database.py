@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Callable, List, Optional, Sequence
+from typing import Callable, List, Optional
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.orm import sessionmaker
@@ -97,15 +97,6 @@ _INSERT_PREDICTION = text(
     RETURNING id
     """
 )
-_INSERT_ALERT = text(
-    """
-    INSERT INTO alerts
-        (vital_id, prediction_id, patient_id, sample_timestamp, alert_type, message, severity)
-    VALUES
-        (:vital_id, :prediction_id, :patient_id, :sample_timestamp, :alert_type, :message, :severity)
-    RETURNING id
-    """
-)
 _INSERT_ALARM_EVENT = text(
     """
     INSERT INTO alarm_events
@@ -118,7 +109,6 @@ _INSERT_ALARM_EVENT = text(
     RETURNING id
     """
 )
-_ALERT_DEFAULTS = {"patient_id": None, "sample_timestamp": None}
 
 
 def _write(session, work: Callable[[], Optional[int]]) -> Optional[int]:
@@ -137,48 +127,30 @@ def _write(session, work: Callable[[], Optional[int]]) -> Optional[int]:
         raise StorageError(str(e)) from e
 
 
-def _insert_reading_sync(
-    statement, data: dict, alerts: Sequence[dict], alert_id_field: str
-) -> Optional[int]:
-    """Insert a reading and the alerts it raised in one transaction.
-
-    Returns None for a duplicate, whose alerts were stored with the first copy.
-    One transaction means a retry after a lost connection can neither repeat nor
-    lose an alert.
-    """
+def _insert_sync(statement, data: dict) -> Optional[int]:
+    """Insert one row; None if it is already stored."""
     with SessionLocal() as session:
 
         def work() -> Optional[int]:
             row = session.execute(statement, data).fetchone()
-            if row is None:
-                return None
-            for alert in alerts:
-                session.execute(_INSERT_ALERT, {**_ALERT_DEFAULTS, **alert, alert_id_field: row[0]})
-            return row[0]
+            return row[0] if row else None
 
         return _write(session, work)
 
 
-def _insert_vital_sync(data: dict, alerts: Sequence[dict] = ()) -> Optional[int]:
-    """Insert a vital and its alerts; None if this patient already has this timestamp."""
-    return _insert_reading_sync(_INSERT_VITAL, {"patient_id": None, **data}, alerts, "vital_id")
+def _insert_vital_sync(data: dict) -> Optional[int]:
+    """Insert a vital; None if this patient already has this timestamp."""
+    return _insert_sync(_INSERT_VITAL, {"patient_id": None, **data})
 
 
-def _insert_prediction_sync(data: dict, alerts: Sequence[dict] = ()) -> Optional[int]:
-    """Insert a prediction and its alerts; None if this patient already has this timestamp."""
-    data = {"patient_id": None, "vitals_timestamp": None, **data}
-    return _insert_reading_sync(_INSERT_PREDICTION, data, alerts, "prediction_id")
+def _insert_prediction_sync(data: dict) -> Optional[int]:
+    """Insert a prediction; None if this patient already has this timestamp."""
+    return _insert_sync(_INSERT_PREDICTION, {"patient_id": None, "vitals_timestamp": None, **data})
 
 
 def _insert_alarm_event_sync(data: dict) -> Optional[int]:
     """Append one alarm event; None if this event is already stored."""
-    with SessionLocal() as session:
-
-        def work() -> Optional[int]:
-            row = session.execute(_INSERT_ALARM_EVENT, data).fetchone()
-            return row[0] if row else None
-
-        return _write(session, work)
+    return _insert_sync(_INSERT_ALARM_EVENT, data)
 
 
 def _get_alarm_events_sync(limit: int, before_id: Optional[int]) -> List[dict]:
@@ -316,52 +288,6 @@ def _get_analytics_summary_sync(hours: int) -> dict:
         }
 
 
-def _get_alerts_sync(limit: int, acknowledged: Optional[bool]) -> List[dict]:
-    with SessionLocal() as session:
-        if acknowledged is not None:
-            result = session.execute(
-                text(
-                    "SELECT * FROM alerts WHERE acknowledged = :ack ORDER BY created_at DESC LIMIT :limit"
-                ),
-                {"ack": acknowledged, "limit": limit},
-            )
-        else:
-            result = session.execute(
-                text("SELECT * FROM alerts ORDER BY created_at DESC LIMIT :limit"), {"limit": limit}
-            )
-        return [dict(row) for row in result.mappings()]
-
-
-def _insert_alert_sync(data: dict) -> Optional[int]:
-    """Insert one alert on its own, for a reading that could not be stored."""
-    with SessionLocal() as session:
-        return _write(
-            session,
-            lambda: session.execute(_INSERT_ALERT, {**_ALERT_DEFAULTS, **data}).fetchone()[0],
-        )
-
-
-def _acknowledge_alert_sync(alert_id: int) -> bool:
-    with SessionLocal() as session:
-        try:
-            result = session.execute(
-                text(
-                    """
-                    UPDATE alerts SET acknowledged = TRUE, acknowledged_at = NOW()
-                    WHERE id = :id RETURNING id
-                """
-                ),
-                {"id": alert_id},
-            )
-            row = result.fetchone()
-            session.commit()
-            return row is not None
-        except Exception as e:
-            session.rollback()
-            logger.error(f"Error acknowledging alert: {e}")
-            return False
-
-
 def _write_vital_influx_sync(data: dict) -> bool:
     try:
         client = get_influx_client()
@@ -444,12 +370,12 @@ async def upgrade_schema() -> bool:
     return await asyncio.to_thread(_upgrade_schema_sync)
 
 
-async def insert_vital(data: dict, alerts: Sequence[dict] = ()) -> Optional[int]:
-    return await asyncio.to_thread(_insert_vital_sync, data, alerts)
+async def insert_vital(data: dict) -> Optional[int]:
+    return await asyncio.to_thread(_insert_vital_sync, data)
 
 
-async def insert_prediction(data: dict, alerts: Sequence[dict] = ()) -> Optional[int]:
-    return await asyncio.to_thread(_insert_prediction_sync, data, alerts)
+async def insert_prediction(data: dict) -> Optional[int]:
+    return await asyncio.to_thread(_insert_prediction_sync, data)
 
 
 async def insert_alarm_event(data: dict) -> Optional[int]:
@@ -482,18 +408,6 @@ async def get_predictions(limit: int = 10, hours: Optional[int] = None) -> List[
 
 async def get_analytics_summary(hours: int = 24) -> dict:
     return await asyncio.to_thread(_get_analytics_summary_sync, hours)
-
-
-async def get_alerts(limit: int = 20, acknowledged: Optional[bool] = None) -> List[dict]:
-    return await asyncio.to_thread(_get_alerts_sync, limit, acknowledged)
-
-
-async def insert_alert(data: dict) -> Optional[int]:
-    return await asyncio.to_thread(_insert_alert_sync, data)
-
-
-async def acknowledge_alert(alert_id: int) -> bool:
-    return await asyncio.to_thread(_acknowledge_alert_sync, alert_id)
 
 
 async def write_vital_to_influx(data: dict) -> bool:

@@ -47,7 +47,6 @@ def storage(monkeypatch):
     mocks = SimpleNamespace(
         insert_vital=AsyncMock(return_value=42),
         insert_prediction=AsyncMock(return_value=7),
-        insert_alert=AsyncMock(return_value=1),
         insert_alarm_event=AsyncMock(return_value=1),
         write_vital_to_influx=AsyncMock(),
         write_prediction_to_influx=AsyncMock(),
@@ -157,38 +156,27 @@ ALARM_EVENTS_TOPIC = "medtech/alarms/events"
 
 class TestStorage:
     @pytest.mark.parametrize(
-        "topic,payload,insert,influx,alert_type",
+        "topic,payload,insert,influx",
         [
-            (VITALS_TOPIC, VITAL, "insert_vital", "write_vital_to_influx", "o2_sat_low"),
-            (
-                PREDICTIONS_TOPIC,
-                PREDICTION,
-                "insert_prediction",
-                "write_prediction_to_influx",
-                "sepsis_risk_high",
-            ),
+            (VITALS_TOPIC, VITAL, "insert_vital", "write_vital_to_influx"),
+            (PREDICTIONS_TOPIC, PREDICTION, "insert_prediction", "write_prediction_to_influx"),
         ],
     )
-    async def test_reading_is_stored_with_its_alert(
-        self, running_client, storage, topic, payload, insert, influx, alert_type
-    ):
+    async def test_reading_is_stored(self, running_client, storage, topic, payload, insert, influx):
         client, _ = running_client
         _deliver(client, topic, payload)
         await _drain(client)
-        reading, alerts = getattr(storage, insert).await_args.args
+        (reading,) = getattr(storage, insert).await_args.args
         assert reading["patient_id"] == "A"
-        assert [(a["alert_type"], a["patient_id"]) for a in alerts] == [(alert_type, "A")]
-        getattr(storage, influx).assert_awaited_once()
+        getattr(storage, influx).assert_awaited_once_with(reading)
 
-    async def test_alert_is_stored_even_if_the_reading_cannot_be(self, running_client, storage):
+    async def test_refused_reading_does_not_stop_the_next(self, running_client, storage):
         client, _ = running_client
-        storage.insert_vital.side_effect = StorageError("bad row")
-        _deliver(client, VITALS_TOPIC, VITAL)
+        storage.insert_vital.side_effect = [StorageError("bad row"), 1]
+        for ts in (1, 2):
+            _deliver(client, VITALS_TOPIC, {**VITAL, "timestamp": ts})
         await _drain(client)
-        storage.insert_alert.assert_awaited_once()
-        alert = storage.insert_alert.await_args.args[0]
-        assert (alert["alert_type"], alert["patient_id"]) == ("o2_sat_low", "A")
-        storage.write_vital_to_influx.assert_not_awaited()
+        storage.write_vital_to_influx.assert_awaited_once()
 
     async def test_readings_are_kept_and_stored_in_order_after_an_outage(
         self, running_client, storage
@@ -203,17 +191,14 @@ class TestStorage:
         assert stored == [1, 1, 1, 2]
         assert client.storage_backlog == 0
 
-    async def test_duplicate_raises_no_second_alert(self, running_client, storage):
+    async def test_duplicate_is_not_written_twice(self, running_client, storage):
         client, _ = running_client
         storage.insert_vital.return_value = None
         _deliver(client, VITALS_TOPIC, VITAL)
         await _drain(client)
-        storage.insert_alert.assert_not_awaited()
         storage.write_vital_to_influx.assert_not_awaited()
 
-    async def test_live_stream_and_alerts_do_not_wait_for_storage(
-        self, running_client, storage, broadcast
-    ):
+    async def test_live_stream_does_not_wait_for_storage(self, running_client, storage, broadcast):
         client, _ = running_client
         storage_stuck = asyncio.Event()
 
@@ -226,7 +211,7 @@ class TestStorage:
         await asyncio.sleep(0)
         await client._inbox.join()
         sent = [c.args[0]["type"] for c in broadcast.await_args_list]
-        assert sent == ["vital", "alert", "vital", "alert"]
+        assert sent == ["vital", "vital"]
         assert client.storage_backlog == 2
         storage_stuck.set()
 

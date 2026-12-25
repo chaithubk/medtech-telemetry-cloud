@@ -158,34 +158,6 @@ class TestGetLatestVitalSync:
         assert result is None
 
 
-class TestAcknowledgeAlertSync:
-    @patch("api.services.database.SessionLocal")
-    def test_returns_true_when_updated(self, mock_session_class):
-        from api.services.database import _acknowledge_alert_sync
-
-        mock_session = MagicMock()
-        mock_session_class.return_value.__enter__ = MagicMock(return_value=mock_session)
-        mock_session_class.return_value.__exit__ = MagicMock(return_value=False)
-        mock_result = MagicMock()
-        mock_result.fetchone.return_value = (1,)
-        mock_session.execute.return_value = mock_result
-
-        assert _acknowledge_alert_sync(1) is True
-
-    @patch("api.services.database.SessionLocal")
-    def test_returns_false_when_not_found(self, mock_session_class):
-        from api.services.database import _acknowledge_alert_sync
-
-        mock_session = MagicMock()
-        mock_session_class.return_value.__enter__ = MagicMock(return_value=mock_session)
-        mock_session_class.return_value.__exit__ = MagicMock(return_value=False)
-        mock_result = MagicMock()
-        mock_result.fetchone.return_value = None
-        mock_session.execute.return_value = mock_result
-
-        assert _acknowledge_alert_sync(999) is False
-
-
 class TestQueryVitalsTrends:
     def test_invalid_metric_raises_value_error(self):
         from api.services.database import _query_vitals_trends_sync

@@ -7,8 +7,7 @@ ALTER TABLE vitals ADD COLUMN IF NOT EXISTS patient_id VARCHAR(64);
 ALTER TABLE vitals ALTER COLUMN quality TYPE VARCHAR(16) USING quality::text;
 ALTER TABLE predictions ADD COLUMN IF NOT EXISTS patient_id VARCHAR(64);
 ALTER TABLE predictions ADD COLUMN IF NOT EXISTS vitals_timestamp BIGINT;
-ALTER TABLE alerts ADD COLUMN IF NOT EXISTS patient_id TEXT;
-ALTER TABLE alerts ADD COLUMN IF NOT EXISTS sample_timestamp BIGINT;
+-- An "alerts" table holds alerts the cloud raised itself before 3.0.0. It is kept, not used.
 
 -- Two patients may be sampled in the same millisecond.
 ALTER TABLE vitals DROP CONSTRAINT IF EXISTS vitals_timestamp_key;

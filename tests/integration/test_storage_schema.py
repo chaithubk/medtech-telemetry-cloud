@@ -10,7 +10,6 @@ from sqlalchemy.orm import sessionmaker
 
 from api.config import settings
 from api.services import database as db
-from api.services.alert_engine import check_vital_alerts
 
 pytestmark = pytest.mark.integration
 
@@ -73,13 +72,10 @@ def _vital(patient, ts=5, **kw):
     return {**base, "patient_id": patient, "timestamp": ts, **kw}
 
 
-def test_second_patient_in_the_same_millisecond_is_stored_with_its_alert(database):
-    assert db._insert_vital_sync(_vital("A", o2_sat=97.0))
-    critical = _vital("B", o2_sat=60.0)
-    assert db._insert_vital_sync(critical, check_vital_alerts(critical))
-    assert db._insert_vital_sync(critical, check_vital_alerts(critical)) is None
-    (alert,) = db._get_alerts_sync(limit=10, acknowledged=None)
-    assert (alert["patient_id"], alert["sample_timestamp"]) == ("B", 5)
+def test_second_patient_in_the_same_millisecond_is_stored(database):
+    assert db._insert_vital_sync(_vital("A"))
+    assert db._insert_vital_sync(_vital("B"))
+    assert db._insert_vital_sync(_vital("B")) is None
 
 
 def test_readings_without_a_patient_are_still_deduplicated(database):

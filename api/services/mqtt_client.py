@@ -23,8 +23,8 @@ _STORAGE_RETRY_MAX_S = 30.0
 # Readings kept in memory while PostgreSQL is down: over a day for one patient at 10 s.
 STORAGE_BACKLOG_MAX = 20_000
 
-# (kind, reading, alerts); kind is "vital", "prediction" or "alarm_event"
-StorageItem = Tuple[str, dict, List[dict]]
+# (kind, reading); kind is "vital", "prediction" or "alarm_event"
+StorageItem = Tuple[str, dict]
 
 # Global WebSocket broadcaster (set by stream router at startup)
 _ws_broadcaster = None
@@ -158,12 +158,11 @@ class MQTTClient:
                 self._inbox.task_done()
 
     async def _handle_vital(self, payload: dict):
-        """Validate a vital payload, check alerts, and pass both on."""
+        """Validate a vital payload and pass it on."""
         if not self._version_accepted(payload, "Vital", self._vitals_pin):
             return
 
         from api.models.mqtt_payload import VitalPayload
-        from api.services.alert_engine import check_vital_alerts
 
         try:
             vital = VitalPayload(**payload)
@@ -171,13 +170,11 @@ class MQTTClient:
             logger.error(f"Invalid vital payload: {e}")
             return
 
-        vital_dict = vital.model_dump()
-        await self._publish_reading("vital", vital_dict, check_vital_alerts(vital_dict))
+        await self._publish_reading("vital", vital.model_dump())
 
     async def _handle_prediction(self, payload: dict):
-        """Validate a prediction payload, check alerts, and pass both on."""
+        """Validate a prediction payload and pass it on."""
         from api.models.mqtt_payload import PredictionPayload
-        from api.services.alert_engine import check_prediction_alerts
 
         try:
             pred = PredictionPayload(**payload)
@@ -185,8 +182,7 @@ class MQTTClient:
             logger.error(f"Invalid prediction payload: {e}")
             return
 
-        pred_dict = pred.model_dump()
-        await self._publish_reading("prediction", pred_dict, check_prediction_alerts(pred_dict))
+        await self._publish_reading("prediction", pred.model_dump())
 
     async def _handle_alarm_event(self, payload: dict):
         """Record an alarm transition the device reports. The cloud decides nothing here."""
@@ -203,15 +199,13 @@ class MQTTClient:
             logger.error("Invalid alarm event dropped: %s", problems)
             return
 
-        await self._publish_reading("alarm_event", event.model_dump(), [])
+        await self._publish_reading("alarm_event", event.model_dump())
 
-    async def _publish_reading(self, kind: str, reading: dict, alerts: List[dict]) -> None:
-        """Show a reading and its alerts at once; storage follows and may take its time."""
-        self._queue_for_storage((kind, reading, alerts))
+    async def _publish_reading(self, kind: str, reading: dict) -> None:
+        """Show a reading at once; storage follows and may take its time."""
+        self._queue_for_storage((kind, reading))
         if _ws_broadcaster:
             await _ws_broadcaster({"type": kind, "data": reading})
-            for alert in alerts:
-                await _ws_broadcaster({"type": "alert", "data": alert})
 
     def _queue_for_storage(self, item: StorageItem) -> None:
         if self._storage_queue.full():
@@ -231,10 +225,10 @@ class MQTTClient:
 
         await self._until_available(database.upgrade_schema)
         while True:
-            kind, reading, alerts = await self._storage_queue.get()
+            kind, reading = await self._storage_queue.get()
             self._storing = 1
             try:
-                await self._until_available(partial(self._store_reading, kind, reading, alerts))
+                await self._until_available(partial(self._store_reading, kind, reading))
             finally:
                 self._storing = 0
                 self._storage_queue.task_done()
@@ -258,34 +252,21 @@ class MQTTClient:
                 logger.exception("Storage write failed; not retried")
                 return
 
-    async def _store_reading(self, kind: str, reading: dict, alerts: List[dict]) -> None:
+    async def _store_reading(self, kind: str, reading: dict) -> None:
         from api.services import database
 
-        if kind == "alarm_event":
-            if await database.insert_alarm_event(reading) is None:
-                logger.info("Duplicate alarm_event ignored")
-            return
         if kind == "vital":
-            insert, write_to_influx = database.insert_vital, database.write_vital_to_influx
+            stored = await database.insert_vital(reading)
+        elif kind == "prediction":
+            stored = await database.insert_prediction(reading)
         else:
-            insert, write_to_influx = (
-                database.insert_prediction,
-                database.write_prediction_to_influx,
-            )
-        try:
-            row_id = await insert(reading, alerts)
-        except database.StorageUnavailable:
-            raise
-        except database.StorageError as e:
-            # The reading is lost, but what it warned about must not be.
-            logger.error("Could not store %s, storing its alerts alone: %s", kind, e)
-            for alert in alerts:
-                await self._until_available(partial(database.insert_alert, alert))
-            return
-        if row_id is None:
+            stored = await database.insert_alarm_event(reading)
+        if stored is None:
             logger.info("Duplicate %s ignored", kind)
-            return
-        await write_to_influx(reading)
+        elif kind == "vital":
+            await database.write_vital_to_influx(reading)
+        elif kind == "prediction":
+            await database.write_prediction_to_influx(reading)
 
     @property
     def storage_backlog(self) -> int:

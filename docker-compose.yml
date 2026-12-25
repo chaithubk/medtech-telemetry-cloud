@@ -114,8 +114,6 @@ services:
       INFLUXDB_BUCKET: telemetry
       INFLUXDB_ORG: medtech
       INFLUXDB_TOKEN: ""
-      ALERT_RISK_THRESHOLD: "70"
-      ALERT_RISK_MEDIUM_THRESHOLD: "30"
       LOGLEVEL: INFO
       TZ: UTC
     ports:
