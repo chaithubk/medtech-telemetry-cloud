@@ -27,10 +27,32 @@ The script pulls the image, stops the API, writes `backups/telemetry-<time>-befo
 
 - It uses the same containers and volumes as `docker compose up` in the same folder, so existing data is kept.
 - PostgreSQL, InfluxDB and Redis listen on `127.0.0.1` only. The dashboard, API and MQTT broker stay reachable from the network, and the broker is anonymous: use a trusted network.
-- To use another database password, set `POSTGRES_PASSWORD` in `.env` before the first start. PostgreSQL keeps the password of an existing volume.
+- The database password is `POSTGRES_PASSWORD` in `.env`. The script creates a random one if there is none, and gives it to an existing database too. To change it, edit `.env` and deploy again.
 - Backups are not deleted automatically.
 
 To try a local build: `docker build -t medtech-telemetry-cloud:dev -f Dockerfile.api . && CLOUD_IMAGE=medtech-telemetry-cloud:dev scripts/deploy.sh`
+
+## Upgrade from 2.x
+
+3.0.0 has no default database password. What to do depends on how you start the stack:
+
+| You use | What to do |
+|---|---|
+| `scripts/deploy.sh` | Nothing. It writes a random password to `.env` and changes the existing database to it, after the backup |
+| `scripts/deploy.sh` with your own `POSTGRES_PASSWORD` in `.env` | Nothing. Your password stays |
+| `docker compose up` with existing data | Run the commands below once |
+| `docker compose up` on a new checkout | Run `scripts/create-env.sh` once |
+| The API without Compose | Set `POSTGRES_PASSWORD` or `DATABASE_URL`; the API does not start without one |
+
+```bash
+scripts/create-env.sh
+docker compose up -d --wait postgres
+docker compose exec -T postgres sh -c 'psql -U medtech -d telemetry -v pw="$POSTGRES_PASSWORD"' \
+  <<< "ALTER ROLE medtech PASSWORD :'pw'"
+docker compose up -d --build
+```
+
+Other programs that log in to PostgreSQL with the old password need the new one from `.env`. Keep `.env` when you roll back: 2.x reads the same file.
 
 ## Next to the platform stack
 

@@ -40,6 +40,8 @@ else
 fi
 export CLOUD_IMAGE
 
+scripts/create-env.sh
+
 compose() { docker compose "${files[@]}" "$@"; }
 
 if [[ "$pull" == true ]]; then
@@ -66,6 +68,15 @@ backup="backups/telemetry-$(date -u +%Y%m%dT%H%M%SZ)-before-${version}.dump"
 mv "${backup}.partial" "$backup"
 trap - ERR
 echo "Backup: ${backup}"
+
+# PostgreSQL keeps the password its volume was created with. Before 3.0.0 that was a
+# published default, so set the one from .env.
+compose exec -T postgres sh -c \
+  'psql -qU medtech -d telemetry -v ON_ERROR_STOP=1 -v pw="$POSTGRES_PASSWORD"' \
+  <<< "ALTER ROLE medtech PASSWORD :'pw'" || {
+  echo "Could not set the database password. The API is stopped; fix the error and deploy again." >&2
+  exit 1
+}
 
 # Recreate everything: Compose does not notice edits to mounted config files, and
 # nginx keeps the old API address until it restarts.

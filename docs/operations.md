@@ -39,6 +39,7 @@ docker compose ps
 
 ```bash
 # 1. Start services
+scripts/create-env.sh
 docker compose up -d --build
 
 # 2. Wait for healthy status

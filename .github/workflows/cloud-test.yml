@@ -146,6 +146,7 @@ jobs:
 
       - name: Validate docker-compose
         run: |
+          scripts/create-env.sh
           docker compose config > /dev/null
           echo "✅ docker-compose.yml is valid"
 
@@ -176,7 +177,9 @@ jobs:
         run: sudo apt-get install -y mosquitto-clients
 
       - name: Start full stack
-        run: docker compose up -d --build
+        run: |
+          scripts/create-env.sh
+          docker compose up -d --build
         timeout-minutes: 10
 
       - name: Wait for API to be healthy

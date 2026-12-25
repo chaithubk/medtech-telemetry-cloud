@@ -4,7 +4,6 @@ import asyncio
 import logging
 
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from api.config import settings
@@ -22,16 +21,7 @@ app = FastAPI(
     version="3.0.0",
 )
 
-# CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Routes
+# Routes. No CORS headers: the dashboard is served from the same address as the API.
 app.include_router(health.router)
 app.include_router(vitals.router, prefix="/api/v1", tags=["vitals"])
 app.include_router(predictions.router, prefix="/api/v1", tags=["predictions"])

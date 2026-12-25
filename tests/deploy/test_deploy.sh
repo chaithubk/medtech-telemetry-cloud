@@ -29,8 +29,15 @@ for _ in $(seq 1 15); do
 done
 expect "reading stored" "$(sql "SELECT count(*) FROM vitals WHERE patient_id = 'deploy-test'")" 1
 
+# A volume from before 3.0.0 has the old default password.
+sql "ALTER ROLE medtech PASSWORD 'medtech123'" > /dev/null
 scripts/deploy.sh
-expect "reading survives a redeploy" "$(sql "SELECT count(*) FROM vitals")" 1
+expect "reading survives a redeploy with the old password" "$(sql "SELECT count(*) FROM vitals")" 1
+if docker compose exec -T -e PGPASSWORD=medtech123 postgres psql -h postgres -U medtech -d telemetry -c "SELECT 1" > /dev/null 2>&1; then
+  echo "FAIL: the old default password still works" >&2
+  exit 1
+fi
+echo "ok: the old default password is refused"
 
 backup="$(find backups -name '*.dump' | sort | tail -1)"
 sql "TRUNCATE vitals CASCADE" > /dev/null
