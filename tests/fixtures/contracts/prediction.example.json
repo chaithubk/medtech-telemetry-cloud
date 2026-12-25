@@ -1,5 +1,5 @@
 {
-  "version": "2.2.0",
+  "version": "3.1.0",
   "patient_id": "patient-001",
   "timestamp_ms": 1746376801250,
   "risk_score": 78.42,
@@ -7,6 +7,6 @@
   "confidence": 0.7842,
   "features_used": 20,
   "model_latency_ms": 1.87,
-  "vitals_version": "2.1.1",
+  "vitals_version": "3.1.0",
   "vitals_timestamp": 1746376800000
 }
