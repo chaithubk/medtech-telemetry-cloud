@@ -22,6 +22,7 @@ flowchart TD
 Needs Docker with Compose.
 
 ```bash
+scripts/create-env.sh          # once: writes a random database password to .env
 docker compose up --build      # add -d to run in the background
 ```
 

@@ -1,5 +1,6 @@
 """Configuration management."""
 
+from urllib.parse import quote
 from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings
 
@@ -26,7 +27,7 @@ class Settings(BaseSettings):
 
     # PostgreSQL
     POSTGRES_USER: str = "medtech"
-    POSTGRES_PASSWORD: str = "medtech123"
+    POSTGRES_PASSWORD: str = ""  # required unless DATABASE_URL is set
     POSTGRES_HOST: str = "localhost"
     POSTGRES_PORT: int = 5432
     POSTGRES_DB: str = "telemetry"
@@ -50,8 +51,10 @@ class Settings(BaseSettings):
     def build_database_url(self) -> "Settings":
         """Derive DATABASE_URL from POSTGRES_* fields unless explicitly provided."""
         if not self.DATABASE_URL:
+            if not self.POSTGRES_PASSWORD:
+                raise ValueError("Set POSTGRES_PASSWORD or DATABASE_URL")
             self.DATABASE_URL = (
-                f"postgresql://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@"
+                f"postgresql://{self.POSTGRES_USER}:{quote(self.POSTGRES_PASSWORD, safe='')}@"
                 f"{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
             )
         return self
