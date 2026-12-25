@@ -42,24 +42,21 @@ body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background:
 .risk-HIGH { border-color: #991b1b; }
 .risk-HIGH .metric { color: #f87171; }
 
-.alerts-card { text-align: left; }
-.alerts-list { max-height: 120px; overflow-y: auto; margin-top: 8px; }
-.alert-item {
-    background: rgba(248, 113, 113, 0.1);
-    border-left: 3px solid #f87171;
+.alarms-card { text-align: left; }
+.alarms-note { font-size: 12px; color: #9ca3af; }
+.alarm-list { max-height: 200px; overflow-y: auto; margin-top: 8px; }
+.alarm-item {
+    background: #1f2540;
+    border-left: 3px solid #4b5563;
     padding: 6px 10px;
     margin-bottom: 6px;
     border-radius: 4px;
     font-size: 13px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
 }
-.alert-item.severity-MEDIUM { border-left-color: #facc15; background: rgba(250, 204, 21, 0.1); }
-.alert-item.severity-HIGH { border-left-color: #f87171; background: rgba(248, 113, 113, 0.1); }
-.badge { background: #ef4444; color: white; border-radius: 10px; padding: 2px 8px; font-size: 12px; margin-left: 6px; }
-.btn-ack { background: none; border: 1px solid #4b5563; color: #9ca3af; border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 11px; }
-.btn-ack:hover { background: #374151; }
+/* Only a raised alarm is coloured by its priority. */
+.event-RAISED.priority-LOW { border-left-color: #22d3ee; }
+.event-RAISED.priority-MEDIUM { border-left-color: #facc15; }
+.event-RAISED.priority-HIGH { border-left-color: #f87171; }
 
 .chart-container {
     background: #1a1f36;

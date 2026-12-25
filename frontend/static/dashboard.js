@@ -11,15 +11,15 @@ let reconnectTimer = null;
 
 // Three missed samples at the 10 s publisher interval.
 const STALE_AFTER_MS = 30_000;
-const MAX_LIVE_ALERTS = 50;
+const MAX_LIVE_EVENTS = 50;
 
 // Latest reading of each kind: { data, receivedAt } or null.
 let shownVital = null;
 let shownPrediction = null;
 let clockOffsetMs = 0;       // server clock minus browser clock
-let liveAlerts = [];         // from the stream, not yet seen in the stored list
-let storedAlerts = [];
-let alertListFailed = false;
+let liveEvents = [];         // alarm events from the stream, not yet seen in the stored list
+let storedEvents = [];
+let alarmListFailed = false;
 
 // ── Chart initialisation ──────────────────────────────────────────
 function initCharts() {
@@ -190,7 +190,7 @@ function connectWebSocket() {
             const msg = JSON.parse(event.data);
             if (msg.type === 'vital') displayVital(msg.data);
             else if (msg.type === 'prediction') displayPrediction(msg.data);
-            else if (msg.type === 'alert') addLiveAlert(msg.data);
+            else if (msg.type === 'alarm_event') addLiveEvent(msg.data);
         } catch (e) { console.error('WS parse error:', e); }
     };
 
@@ -233,72 +233,72 @@ async function loadLatestData() {
     } catch (e) { /* ignore – WebSocket is primary */ }
 }
 
-function sameAlert(a, b) {
-    return a.alert_type === b.alert_type && a.patient_id === b.patient_id
-        && a.sample_timestamp === b.sample_timestamp;
+function sameEvent(a, b) {
+    return a.writer_session_id === b.writer_session_id && a.sequence === b.sequence;
 }
 
-/** Show an alert as soon as it is raised; the stored list may lag or be unavailable. */
-function addLiveAlert(alert) {
-    if (liveAlerts.concat(storedAlerts).some(a => sameAlert(a, alert))) return;
-    liveAlerts = [alert, ...liveAlerts].slice(0, MAX_LIVE_ALERTS);
-    renderAlerts();
-    setTimeout(loadAlerts, 1_500);  // normally stored by then
+/** Show an alarm event as soon as it arrives; the stored list may lag or be unavailable. */
+function addLiveEvent(event) {
+    if (liveEvents.concat(storedEvents).some(e => sameEvent(e, event))) return;
+    liveEvents = [event, ...liveEvents].slice(0, MAX_LIVE_EVENTS);
+    renderAlarmEvents();
+    setTimeout(loadAlarmEvents, 1_500);  // normally stored by then
 }
 
-async function loadAlerts() {
+async function loadAlarmEvents() {
     try {
-        const res = await apiFetch(`${API_BASE}/alerts?acknowledged=false&limit=10`);
+        const res = await apiFetch(`${API_BASE}/alarms/events?limit=20`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        storedAlerts = await res.json();
-        liveAlerts = liveAlerts.filter(live => !storedAlerts.some(a => sameAlert(a, live)));
-        alertListFailed = false;
+        storedEvents = await res.json();
+        liveEvents = liveEvents.filter(live => !storedEvents.some(e => sameEvent(e, live)));
+        alarmListFailed = false;
     } catch (e) {
-        alertListFailed = true;
+        alarmListFailed = true;
     }
-    renderAlerts();
+    renderAlarmEvents();
 }
 
-function alertItem(alert, note, buttonText, onClick) {
+/** SEPSIS_RISK_HIGH -> "Sepsis risk high"; works for codes this page does not know. */
+function conditionText(code) {
+    if (!code) return 'Unknown alarm';
+    const words = code.replaceAll('_', ' ').toLowerCase();
+    return (words[0].toUpperCase() + words.slice(1)).replace(/\bspo2\b/i, 'SpO₂');
+}
+
+function eventText(event) {
+    switch (event.event) {
+        case 'RAISED': return `raised (${event.priority.toLowerCase()} priority)`;
+        case 'CLEARED': return 'condition cleared';
+        case 'ACKNOWLEDGED': return `acknowledged by ${event.actor_id}`;
+        case 'ENDED': return 'ended';
+        case 'ACK_REJECTED':
+            return `acknowledgement by ${event.actor_id} refused: ${event.reason.replaceAll('_', ' ').toLowerCase()}`;
+        default: return event.event;
+    }
+}
+
+function alarmEventItem(event, note) {
     const div = document.createElement('div');
-    div.className = `alert-item severity-${alert.severity}`;
-
-    const span = document.createElement('span');
-    const patient = alert.patient_id ? `${alert.patient_id}: ` : '';
-    span.textContent = `${patient}${alert.message}${note}`;  // textContent prevents XSS
-
-    const btn = document.createElement('button');
-    btn.className = 'btn-ack';
-    btn.textContent = buttonText;
-    btn.addEventListener('click', onClick);
-
-    div.appendChild(span);
-    div.appendChild(btn);
+    div.className = `alarm-item event-${event.event} priority-${event.priority}`;
+    const time = new Date(event.timestamp_ms).toLocaleString();
+    const patient = event.patient_id ? `${event.patient_id}: ` : '';
+    // textContent prevents XSS
+    div.textContent = `${time} ${patient}${conditionText(event.condition)}: ${eventText(event)}${note}`;
     return div;
 }
 
-function renderAlerts() {
-    setText('alertCount', liveAlerts.length + storedAlerts.length);
-    const container = document.getElementById('alertsList');
+function renderAlarmEvents() {
+    const container = document.getElementById('alarmEvents');
     container.textContent = '';
-    if (alertListFailed) {
+    if (alarmListFailed) {
         const warning = document.createElement('div');
-        warning.textContent = '⚠ Stored alerts are unavailable';
+        warning.textContent = '⚠ Stored alarm history is unavailable';
         container.appendChild(warning);
-    } else if (liveAlerts.length + storedAlerts.length === 0) {
-        container.textContent = 'No active alerts';
+    } else if (liveEvents.length + storedEvents.length === 0) {
+        container.textContent = 'No alarm events recorded';
     }
-    liveAlerts.forEach(a => container.appendChild(alertItem(a, ' (not stored yet)', 'Dismiss', () => {
-        liveAlerts = liveAlerts.filter(other => other !== a);
-        renderAlerts();
-    })));
-    storedAlerts.forEach(a => container.appendChild(
-        alertItem(a, '', 'Ack', () => acknowledgeAlert(a.id))));
-}
-
-async function acknowledgeAlert(id) {
-    await fetch(`${API_BASE}/alerts/${id}/acknowledge`, { method: 'POST' });
-    loadAlerts();
+    liveEvents.forEach(e => container.appendChild(alarmEventItem(e, ' (not stored yet)')));
+    storedEvents.forEach(e => container.appendChild(alarmEventItem(e, '')));
 }
 
 function showDependency(id, state) {
@@ -352,14 +352,14 @@ window.addEventListener('load', () => {
     initCharts();
     connectWebSocket();
     loadLatestData();
-    loadAlerts();
+    loadAlarmEvents();
     loadSystemStatus();
     refreshCharts();
 
-    // Periodic REST fallback & alert polling
+    // Periodic REST fallback & alarm history polling
     _intervals.push(setInterval(renderFreshness, 1_000));
     _intervals.push(setInterval(loadLatestData, 30_000));
-    _intervals.push(setInterval(loadAlerts, 15_000));
+    _intervals.push(setInterval(loadAlarmEvents, 15_000));
     _intervals.push(setInterval(loadSystemStatus, 30_000));
     _intervals.push(setInterval(refreshCharts, 300_000));  // Every 5 min
 });

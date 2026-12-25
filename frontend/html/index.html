@@ -43,7 +43,7 @@
             </div>
         </div>
 
-        <!-- Risk + Status + Alerts -->
+        <!-- Risk + Status + Alarm history -->
         <div class="status-grid">
             <div class="card risk-card" id="riskCard">
                 <h3>🧬 Sepsis Risk</h3>
@@ -60,9 +60,10 @@
                     <div>WebSocket: <span id="wsStatusText" style="color:gray;">Disconnected</span></div>
                 </div>
             </div>
-            <div class="card alerts-card">
-                <h3>🚨 Active Alerts <span id="alertCount" class="badge">0</span></h3>
-                <div id="alertsList" class="alerts-list">No active alerts</div>
+            <div class="card alarms-card">
+                <h3>🔔 Alarm History</h3>
+                <div class="alarms-note">Record of the device's alarms, not a live alarm display. Alarms are raised and acknowledged at the bedside.</div>
+                <div id="alarmEvents" class="alarm-list">No alarm events recorded</div>
             </div>
         </div>
 
