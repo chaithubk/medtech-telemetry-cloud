@@ -208,6 +208,15 @@ class TestAnalyticsEndpoints:
         assert response.status_code == 400
 
 
+class TestAlarmEvents:
+    @patch("api.routes.alarms.database.get_alarm_events", new_callable=AsyncMock)
+    def test_history_is_served_in_pages(self, mock_db, client):
+        mock_db.return_value = [{"id": 7, "event": "RAISED"}]
+        response = client.get("/api/v1/alarms/events?limit=1&before_id=8")
+        assert response.json() == [{"id": 7, "event": "RAISED"}]
+        mock_db.assert_awaited_once_with(limit=1, before_id=8)
+
+
 class TestAlertsEndpoints:
     @patch("api.routes.alerts.database.get_alerts", new_callable=AsyncMock)
     def test_get_alerts_returns_list(self, mock_db, client):

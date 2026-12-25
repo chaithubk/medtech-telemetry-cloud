@@ -22,11 +22,15 @@ def pin_path() -> Path:
     raise FileNotFoundError("contract-pin.json not found (set CONTRACT_PIN)")
 
 
-def vitals_pin_version() -> str:
-    """Return the pinned vitals contract version, e.g. ``3.0.0``.
+def pin_version(contract: str) -> str:
+    """Return the pinned version of ``contract`` ("vitals" or "alarms"), e.g. ``3.0.0``.
 
     Raises FileNotFoundError, KeyError or ValueError when the pin is missing or not
     strict MAJOR.MINOR.PATCH, so the service fails to start rather than ingest unchecked.
     """
     data = json.loads(pin_path().read_text(encoding="utf-8"))
-    return pin_version_from_tag(data["pins"]["vitals"]["tag"])
+    return pin_version_from_tag(data["pins"][contract]["tag"])
+
+
+def vitals_pin_version() -> str:
+    return pin_version("vitals")

@@ -14,6 +14,7 @@ from api.contract_pin import vitals_pin_version
 logger = logging.getLogger(__name__)
 
 _CONTRACTS_DIR = Path(__file__).parent / "contracts"
+_ALARM_EVENT_EXAMPLE = json.loads((_CONTRACTS_DIR / "alarm-event.example.json").read_text())
 _VITALS_CONTRACT_EXAMPLE = json.loads((_CONTRACTS_DIR / "vitals.example.json").read_text())
 
 SCENARIOS = {
@@ -157,6 +158,12 @@ class MQTTSimulator:
         }
         self._client.publish("medtech/predictions/sepsis", json.dumps(payload), qos=1)
         logger.debug(f"Published prediction: {payload}")
+        return payload
+
+    def publish_alarm_event(self, **changes) -> dict:
+        """Publish the contract's alarm event example, with changes, to medtech/alarms/events."""
+        payload = {**_ALARM_EVENT_EXAMPLE, **changes}
+        self._client.publish("medtech/alarms/events", json.dumps(payload), qos=1)
         return payload
 
     def publish_scenario(self, scenario: str = "healthy", source: str = "simulator") -> dict:

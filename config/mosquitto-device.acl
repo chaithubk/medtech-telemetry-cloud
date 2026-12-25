@@ -1,7 +1,8 @@
-# The only writer in device mode. It may write these two topics and read nothing.
+# The only writer in device mode. It may write these topics and read nothing.
 user medtech-device
 topic write medtech/vitals/latest
 topic write medtech/predictions/sepsis
+topic write medtech/alarms/events
 
 user medtech-api
 topic read medtech/#

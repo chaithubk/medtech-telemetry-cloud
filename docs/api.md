@@ -18,13 +18,15 @@ GET  /api/v1/analytics/summary            - Aggregated stats (?hours=24)
 GET  /api/v1/analytics/trends             - Time-series trend (?metric=hr&hours=24)
                                             metric: hr | bp_sys | bp_dia | o2_sat | temperature
 
+GET  /api/v1/alarms/events                - Alarm history, newest first (?limit=20&before_id=120)
+
 GET  /api/v1/alerts                       - List alerts (?limit=20&acknowledged=false)
 POST /api/v1/alerts/{id}/acknowledge      - Acknowledge an alert
 
 WS   /api/v1/stream                       - Real-time WebSocket stream
 ```
 
-Readings are ingested over MQTT only (`medtech/vitals/latest`, `medtech/predictions/sepsis`). To send test readings, run `scripts/publish_live_vitals.sh`.
+Readings are ingested over MQTT only (`medtech/vitals/latest`, `medtech/predictions/sepsis`, `medtech/alarms/events`). To send test readings, run `scripts/publish_live_vitals.sh`.
 
 Full interactive docs: **http://localhost:8000/docs**
 

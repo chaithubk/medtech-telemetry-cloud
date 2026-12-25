@@ -22,6 +22,7 @@ _VALID_TREND_METRICS = frozenset({"hr", "bp_sys", "bp_dia", "o2_sat", "temperatu
 PING_TIMEOUT_S = 2.0
 # Longest an InfluxDB write may hold up the next PostgreSQL write
 INFLUX_TIMEOUT_MS = 3000
+_MAX_ID = 2**63 - 1
 _SCHEMA_UPGRADE = Path(__file__).with_name("schema_upgrade.sql")
 
 # PostgreSQL setup
@@ -105,6 +106,18 @@ _INSERT_ALERT = text(
     RETURNING id
     """
 )
+_INSERT_ALARM_EVENT = text(
+    """
+    INSERT INTO alarm_events
+        (writer_session_id, sequence, timestamp_ms, event, alarm_id, condition, priority,
+         patient_id, ack_id, actor_id, reason, version)
+    VALUES
+        (:writer_session_id, :sequence, :timestamp_ms, :event, :alarm_id, :condition, :priority,
+         :patient_id, :ack_id, :actor_id, :reason, :version)
+    ON CONFLICT (writer_session_id, sequence) DO NOTHING
+    RETURNING id
+    """
+)
 _ALERT_DEFAULTS = {"patient_id": None, "sample_timestamp": None}
 
 
@@ -157,6 +170,27 @@ def _insert_prediction_sync(data: dict, alerts: Sequence[dict] = ()) -> Optional
     return _insert_reading_sync(_INSERT_PREDICTION, data, alerts, "prediction_id")
 
 
+def _insert_alarm_event_sync(data: dict) -> Optional[int]:
+    """Append one alarm event; None if this event is already stored."""
+    with SessionLocal() as session:
+
+        def work() -> Optional[int]:
+            row = session.execute(_INSERT_ALARM_EVENT, data).fetchone()
+            return row[0] if row else None
+
+        return _write(session, work)
+
+
+def _get_alarm_events_sync(limit: int, before_id: Optional[int]) -> List[dict]:
+    """Newest first, in the order the device reported them, whatever its clock said."""
+    with SessionLocal() as session:
+        result = session.execute(
+            text("SELECT * FROM alarm_events WHERE id < :before_id ORDER BY id DESC LIMIT :limit"),
+            {"limit": limit, "before_id": _MAX_ID if before_id is None else before_id},
+        )
+        return [dict(row) for row in result.mappings()]
+
+
 def _upgrade_schema_sync() -> bool:
     """Bring an existing database to the current schema. Returns True if it was changed."""
     with SessionLocal() as session:
@@ -164,8 +198,12 @@ def _upgrade_schema_sync() -> bool:
         def work() -> Optional[int]:
             # Serialise API instances that start together.
             session.execute(text("SELECT pg_advisory_xact_lock(724210)"))
+            # Restoring an old backup brings back its tables but leaves alarm_events in place.
             current = session.execute(
-                text("SELECT to_regclass('uq_predictions_patient_timestamp') IS NOT NULL")
+                text(
+                    "SELECT to_regclass('alarm_events') IS NOT NULL"
+                    " AND to_regclass('uq_predictions_patient_timestamp') IS NOT NULL"
+                )
             ).scalar()
             if current:
                 return 0
@@ -412,6 +450,14 @@ async def insert_vital(data: dict, alerts: Sequence[dict] = ()) -> Optional[int]
 
 async def insert_prediction(data: dict, alerts: Sequence[dict] = ()) -> Optional[int]:
     return await asyncio.to_thread(_insert_prediction_sync, data, alerts)
+
+
+async def insert_alarm_event(data: dict) -> Optional[int]:
+    return await asyncio.to_thread(_insert_alarm_event_sync, data)
+
+
+async def get_alarm_events(limit: int = 20, before_id: Optional[int] = None) -> List[dict]:
+    return await asyncio.to_thread(_get_alarm_events_sync, limit, before_id)
 
 
 async def get_latest_vital() -> Optional[dict]:

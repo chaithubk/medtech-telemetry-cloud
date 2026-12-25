@@ -8,10 +8,11 @@ from functools import partial
 from typing import Awaitable, Callable, Dict, List, Optional, Tuple
 
 import paho.mqtt.client as mqtt_lib
+from pydantic import ValidationError
 
 from api.config import settings
 from api.contract_compat import ACCEPT_NEWER_MINOR, REJECT, check_version
-from api.contract_pin import vitals_pin_version
+from api.contract_pin import pin_version, vitals_pin_version
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ _STORAGE_RETRY_MAX_S = 30.0
 # Readings kept in memory while PostgreSQL is down: over a day for one patient at 10 s.
 STORAGE_BACKLOG_MAX = 20_000
 
-# (kind, reading, alerts); kind is "vital" or "prediction"
+# (kind, reading, alerts); kind is "vital", "prediction" or "alarm_event"
 StorageItem = Tuple[str, dict, List[dict]]
 
 # Global WebSocket broadcaster (set by stream router at startup)
@@ -49,6 +50,7 @@ class MQTTClient:
         self._tasks: List[asyncio.Task] = []
         # ADR 0003: a missing or malformed pin stops the service instead of ingesting unchecked.
         self._vitals_pin = vitals_pin_version()
+        self._alarms_pin = pin_version("alarms")
         self.version_rejections = 0
         self._last_logged: Dict[str, float] = {}
 
@@ -59,25 +61,24 @@ class MQTTClient:
             self._last_logged[key] = now
             logger.log(level, message)
 
-    def _version_accepted(self, payload: dict) -> bool:
-        """ADR 0003 rule for vitals; unknown newer-MINOR fields are ignored by the model."""
+    def _version_accepted(self, payload: dict, kind: str, pin: str) -> bool:
+        """ADR 0003 rule; unknown newer-MINOR fields are ignored by the model."""
         received = payload.get("version")
-        outcome = check_version(received, self._vitals_pin)
+        outcome = check_version(received, pin)
         if outcome == REJECT:
             self.version_rejections += 1
             self._log_limited(
                 logging.ERROR,
-                f"reject:{received!r}",
-                f"Vital version {received!r} not accepted by pin {self._vitals_pin} "
+                f"reject:{kind}:{received!r}",
+                f"{kind} version {received!r} not accepted by pin {pin} "
                 "(reason=version); dropped",
             )
             return False
         if outcome == ACCEPT_NEWER_MINOR:
             self._log_limited(
                 logging.WARNING,
-                f"newer:{received}",
-                f"Vital version {received} is newer than pin {self._vitals_pin}; "
-                "unknown fields ignored",
+                f"newer:{kind}:{received}",
+                f"{kind} version {received} is newer than pin {pin}; unknown fields ignored",
             )
         return True
 
@@ -109,11 +110,13 @@ class MQTTClient:
         if rc == 0:
             self._connected = True
             logger.info(f"MQTT connected to {settings.MQTT_BROKER}:{settings.MQTT_PORT}")
-            r1, mid1 = client.subscribe(settings.MQTT_TOPIC_VITALS, qos=1)
-            r2, mid2 = client.subscribe(settings.MQTT_TOPIC_PREDICTIONS, qos=1)
-            logger.info(
-                f"Subscribed to {settings.MQTT_TOPIC_VITALS} (rc={r1},mid={mid1}) and {settings.MQTT_TOPIC_PREDICTIONS} (rc={r2},mid={mid2})"
-            )
+            for topic in (
+                settings.MQTT_TOPIC_VITALS,
+                settings.MQTT_TOPIC_PREDICTIONS,
+                settings.MQTT_TOPIC_ALARM_EVENTS,
+            ):
+                rc, mid = client.subscribe(topic, qos=1)
+                logger.info(f"Subscribed to {topic} (rc={rc},mid={mid})")
         else:
             logger.error(f"MQTT connection failed with code {rc}")
 
@@ -147,6 +150,8 @@ class MQTTClient:
                     await self._handle_vital(payload)
                 elif topic == settings.MQTT_TOPIC_PREDICTIONS:
                     await self._handle_prediction(payload)
+                elif topic == settings.MQTT_TOPIC_ALARM_EVENTS:
+                    await self._handle_alarm_event(payload)
             except Exception:
                 logger.exception("MQTT handler failed on %s", topic)
             finally:
@@ -154,7 +159,7 @@ class MQTTClient:
 
     async def _handle_vital(self, payload: dict):
         """Validate a vital payload, check alerts, and pass both on."""
-        if not self._version_accepted(payload):
+        if not self._version_accepted(payload, "Vital", self._vitals_pin):
             return
 
         from api.models.mqtt_payload import VitalPayload
@@ -182,6 +187,23 @@ class MQTTClient:
 
         pred_dict = pred.model_dump()
         await self._publish_reading("prediction", pred_dict, check_prediction_alerts(pred_dict))
+
+    async def _handle_alarm_event(self, payload: dict):
+        """Record an alarm transition the device reports. The cloud decides nothing here."""
+        if not self._version_accepted(payload, "Alarm event", self._alarms_pin):
+            return
+
+        from api.models.mqtt_payload import AlarmEventPayload
+
+        try:
+            event = AlarmEventPayload(**payload)
+        except ValidationError as e:
+            # Not the error itself: it quotes the payload.
+            problems = [(*error["loc"], error["type"]) for error in e.errors()]
+            logger.error("Invalid alarm event dropped: %s", problems)
+            return
+
+        await self._publish_reading("alarm_event", event.model_dump(), [])
 
     async def _publish_reading(self, kind: str, reading: dict, alerts: List[dict]) -> None:
         """Show a reading and its alerts at once; storage follows and may take its time."""
@@ -239,6 +261,10 @@ class MQTTClient:
     async def _store_reading(self, kind: str, reading: dict, alerts: List[dict]) -> None:
         from api.services import database
 
+        if kind == "alarm_event":
+            if await database.insert_alarm_event(reading) is None:
+                logger.info("Duplicate alarm_event ignored")
+            return
         if kind == "vital":
             insert, write_to_influx = database.insert_vital, database.write_vital_to_influx
         else:

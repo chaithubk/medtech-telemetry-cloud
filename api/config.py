@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     MQTT_CLIENT_ID: str = "medtech-telemetry-cloud"
     MQTT_TOPIC_VITALS: str = "medtech/vitals/latest"
     MQTT_TOPIC_PREDICTIONS: str = "medtech/predictions/sepsis"
+    MQTT_TOPIC_ALARM_EVENTS: str = "medtech/alarms/events"
 
     # PostgreSQL
     POSTGRES_USER: str = "medtech"

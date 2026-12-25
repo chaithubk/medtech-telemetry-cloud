@@ -1,9 +1,11 @@
 """PostgreSQL behaviour that SQLite cannot stand in for: schema, upgrade and conflicts."""
 
+import json
 from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 
 from api.config import settings
@@ -13,6 +15,7 @@ from api.services.alert_engine import check_vital_alerts
 pytestmark = pytest.mark.integration
 
 INIT_SQL = Path(__file__).resolve().parents[2] / "config" / "init.sql"
+CONTRACTS = Path(__file__).resolve().parents[1] / "fixtures" / "contracts"
 
 # Tables as created before patient_id and before the vitals quality enum.
 OLD_SCHEMA = """
@@ -97,6 +100,44 @@ def test_refused_reading_raises_storage_error(database):
         db._insert_vital_sync(_vital("X" * 65))
     assert not isinstance(exc.value, db.StorageUnavailable)
     assert "XXX" not in str(exc.value)  # patient data stays out of the logs
+
+
+def _alarm_event(sequence, session="edge-1", **changes):
+    example = json.loads((CONTRACTS / "alarm-event.example.json").read_text())
+    return {**example, "writer_session_id": session, "sequence": sequence, **changes}
+
+
+def test_alarm_events_are_stored_once_and_listed_in_device_order(database):
+    # A device clock that is set back must not reorder the history.
+    assert db._insert_alarm_event_sync(_alarm_event(1, timestamp_ms=9_000))
+    assert db._insert_alarm_event_sync(_alarm_event(2, timestamp_ms=5_000))
+    assert db._insert_alarm_event_sync(_alarm_event(2)) is None  # redelivery
+    assert db._insert_alarm_event_sync(_alarm_event(1, session="edge-2"))  # device restarted
+    rows = db._get_alarm_events_sync(limit=10, before_id=None)
+    assert [(r["writer_session_id"], r["sequence"]) for r in rows] == [
+        ("edge-2", 1),
+        ("edge-1", 2),
+        ("edge-1", 1),
+    ]
+    assert db._get_alarm_events_sync(limit=1, before_id=rows[0]["id"]) == [rows[1]]
+    assert rows[1].items() >= _alarm_event(2, timestamp_ms=5_000).items()
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["UPDATE alarm_events SET actor_id = 'x'", "DELETE FROM alarm_events", "TRUNCATE alarm_events"],
+)
+def test_alarm_history_cannot_be_changed(database, change):
+    assert db._insert_alarm_event_sync(_alarm_event(1))
+    with pytest.raises(DBAPIError, match="append-only"), database.begin() as conn:
+        conn.execute(text(change))
+    assert len(db._get_alarm_events_sync(limit=10, before_id=None)) == 1
+
+
+def test_restored_older_backup_is_upgraded_again(database):
+    with database.begin() as conn:
+        conn.execute(text("DROP INDEX uq_predictions_patient_timestamp"))
+    assert db._upgrade_schema_sync() is True
 
 
 def test_unreachable_database_is_retryable(monkeypatch):

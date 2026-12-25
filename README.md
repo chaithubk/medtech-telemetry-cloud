@@ -38,6 +38,7 @@ docker compose up --build      # add -d to run in the background
 |-------|-----------|-------------|
 | `medtech/vitals/latest` | Device → Cloud | Current vital readings |
 | `medtech/predictions/sepsis` | Device → Cloud | Sepsis risk predictions |
+| `medtech/alarms/events` | Device → Cloud | Alarm history: raised, cleared, acknowledged, ended |
 
 Example payloads are in [docs/payloads.md](docs/payloads.md).
 

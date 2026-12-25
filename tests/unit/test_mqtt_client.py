@@ -7,7 +7,7 @@ import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from api.contract_pin import vitals_pin_version
+from api.contract_pin import pin_version, vitals_pin_version
 from api.services.database import StorageError, StorageUnavailable
 
 PIN = vitals_pin_version()
@@ -48,6 +48,7 @@ def storage(monkeypatch):
         insert_vital=AsyncMock(return_value=42),
         insert_prediction=AsyncMock(return_value=7),
         insert_alert=AsyncMock(return_value=1),
+        insert_alarm_event=AsyncMock(return_value=1),
         write_vital_to_influx=AsyncMock(),
         write_prediction_to_influx=AsyncMock(),
     )
@@ -151,6 +152,7 @@ class TestIngest:
 
 VITALS_TOPIC = "medtech/vitals/latest"
 PREDICTIONS_TOPIC = "medtech/predictions/sepsis"
+ALARM_EVENTS_TOPIC = "medtech/alarms/events"
 
 
 class TestStorage:
@@ -239,6 +241,55 @@ class TestStorage:
         assert kept == [2, 3] and client.storage_dropped == 1
 
 
+class TestAlarmEvents:
+    @staticmethod
+    def _event(sequence=1, **changes):
+        return {
+            "version": pin_version("alarms"),
+            "writer_session_id": "edge-1",
+            "sequence": sequence,
+            "timestamp_ms": 1_000 + sequence,
+            "event": "RAISED",
+            "alarm_id": "a-1",
+            "condition": "SPO2_LOW",
+            "priority": "HIGH",
+            "patient_id": "PATIENT-X",
+            "ack_id": None,
+            "actor_id": None,
+            "reason": None,
+            **changes,
+        }
+
+    async def test_event_is_shown_and_stored_unchanged(self, running_client, storage, broadcast):
+        client, _ = running_client
+        event = self._event()
+        _deliver(client, ALARM_EVENTS_TOPIC, event)
+        await _drain(client)
+        broadcast.assert_awaited_once_with({"type": "alarm_event", "data": event})
+        storage.insert_alarm_event.assert_awaited_once_with(event)
+
+    async def test_events_wait_out_a_database_outage_in_order(self, running_client, storage):
+        client, _ = running_client
+        down = StorageUnavailable("OperationalError")
+        storage.insert_alarm_event.side_effect = [down, 1, 2]
+        for sequence in (1, 2):
+            _deliver(client, ALARM_EVENTS_TOPIC, self._event(sequence))
+        await _drain(client)
+        stored = [c.args[0]["sequence"] for c in storage.insert_alarm_event.await_args_list]
+        assert stored == [1, 1, 2]
+
+    @pytest.mark.parametrize("change", [{"version": "2.0.0"}, {"event": "SILENCED"}])
+    async def test_invalid_event_is_dropped_without_logging_it(
+        self, running_client, storage, broadcast, caplog, change
+    ):
+        client, _ = running_client
+        _deliver(client, ALARM_EVENTS_TOPIC, self._event(**change))
+        await _drain(client)
+        storage.insert_alarm_event.assert_not_awaited()
+        broadcast.assert_not_awaited()
+        assert "dropped" in caplog.text and "PATIENT-X" not in caplog.text
+
+
 class TestBroadcast:
     async def test_stalled_client_is_dropped_and_others_are_served(self, monkeypatch):
         from api.routes import stream
@@ -265,4 +316,5 @@ async def test_broker_keeps_readings_while_the_api_is_away(running_client):
     module.mqtt_lib.Client.assert_called_once_with(
         client_id="medtech-telemetry-cloud", clean_session=False
     )
-    assert [c.kwargs for c in paho.subscribe.call_args_list] == [{"qos": 1}, {"qos": 1}]
+    assert [c.kwargs for c in paho.subscribe.call_args_list] == [{"qos": 1}] * 3
+    assert "medtech/alarms/events" in [c.args[0] for c in paho.subscribe.call_args_list]
