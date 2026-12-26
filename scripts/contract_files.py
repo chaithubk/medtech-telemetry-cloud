@@ -108,8 +108,15 @@ def update_hashes() -> None:
     PIN_FILE.write_text(json.dumps(pin, indent=2) + "\n", encoding="utf-8")
 
 
-if __name__ == "__main__":
-    if sys.argv[1] == "--update-hashes":
+def main(args: list[str]) -> None:
+    if len(args) != 1:
+        print("usage: contract_files.py <pinned-file> | --update-hashes", file=sys.stderr)
+        sys.exit(2)
+    if args[0] == "--update-hashes":
         update_hashes()
     else:
-        print(path(sys.argv[1]))
+        print(path(args[0]))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

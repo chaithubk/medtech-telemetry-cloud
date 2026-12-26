@@ -130,5 +130,14 @@ def test_update_hashes_follows_a_moved_pin(github, monkeypatch, tmp_path):
     assert json.loads(pin_file.read_text()) == expected
 
 
+@pytest.mark.parametrize("args", [[], [NAME, EXAMPLE]])
+def test_wrong_arguments_print_the_usage(args, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        contract_files.main(args)
+    assert exit_info.value.code == 2
+    usage = "usage: contract_files.py <pinned-file> | --update-hashes\n"
+    assert capsys.readouterr() == ("", usage)
+
+
 def test_repo_keeps_only_the_pin():
     assert [p.name for p in CONTRACTS.rglob("*.json")] == ["contract-pin.json"]
