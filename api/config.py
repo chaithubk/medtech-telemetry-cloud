@@ -54,7 +54,7 @@ class Settings(BaseSettings):
             if not self.POSTGRES_PASSWORD:
                 raise ValueError("Set POSTGRES_PASSWORD or DATABASE_URL")
             self.DATABASE_URL = (
-                f"postgresql://{self.POSTGRES_USER}:{quote(self.POSTGRES_PASSWORD, safe='')}@"
+                f"postgresql+psycopg2://{self.POSTGRES_USER}:{quote(self.POSTGRES_PASSWORD, safe='')}@"
                 f"{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
             )
         return self
