@@ -79,26 +79,21 @@ class StorageUnavailable(StorageError):
     """PostgreSQL cannot be reached; the same write can succeed later."""
 
 
-_INSERT_VITAL = text(
-    """
+_INSERT_VITAL = text("""
     INSERT INTO vitals (timestamp, patient_id, hr, bp_sys, bp_dia, o2_sat, temperature, quality, source)
     VALUES (:timestamp, :patient_id, :hr, :bp_sys, :bp_dia, :o2_sat, :temperature, :quality, :source)
     ON CONFLICT DO NOTHING
     RETURNING id
-    """
-)
-_INSERT_PREDICTION = text(
-    """
+    """)
+_INSERT_PREDICTION = text("""
     INSERT INTO predictions
         (timestamp, patient_id, vitals_timestamp, risk_score, risk_level, confidence, model_latency_ms)
     VALUES
         (:timestamp, :patient_id, :vitals_timestamp, :risk_score, :risk_level, :confidence, :model_latency_ms)
     ON CONFLICT DO NOTHING
     RETURNING id
-    """
-)
-_INSERT_ALARM_EVENT = text(
-    """
+    """)
+_INSERT_ALARM_EVENT = text("""
     INSERT INTO alarm_events
         (writer_session_id, sequence, timestamp_ms, event, alarm_id, condition, priority,
          patient_id, ack_id, actor_id, reason, version)
@@ -107,8 +102,7 @@ _INSERT_ALARM_EVENT = text(
          :patient_id, :ack_id, :actor_id, :reason, :version)
     ON CONFLICT (writer_session_id, sequence) DO NOTHING
     RETURNING id
-    """
-)
+    """)
 
 
 def _write(session, work: Callable[[], Optional[int]]) -> Optional[int]:
@@ -246,13 +240,11 @@ def _get_analytics_summary_sync(hours: int) -> dict:
         cutoff = int(time.time() * 1000) - (hours * 3600 * 1000)
         v = (
             session.execute(
-                text(
-                    """
+                text("""
                 SELECT COUNT(*) as cnt, AVG(hr) as avg_hr, AVG(bp_sys) as avg_bp_sys,
                        AVG(o2_sat) as avg_o2_sat, AVG(temperature) as avg_temp
                 FROM vitals WHERE timestamp >= :cutoff
-            """
-                ),
+            """),
                 {"cutoff": cutoff},
             )
             .mappings()
