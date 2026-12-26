@@ -14,12 +14,7 @@ sqlalchemy==2.0.23
 psycopg2-binary==2.9.9
 influxdb-client==1.18.0
 
-# Data handling
-pandas==2.2.0
-numpy==1.26.4
-
 # Async
-aiofiles==23.2.1
 anyio==4.16.0
 httpx==0.25.1
 websockets==12.0
@@ -35,6 +30,3 @@ black==26.12.0
 flake8==6.0.0
 mypy==1.4.1
 pylint==4.0.9
-
-# Logging
-structlog==23.2.0
