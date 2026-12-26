@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from api.contract_compat import check_version
-from api.contract_pin import pin_path, pin_version, vitals_pin_version
+from api.contract_pin import pin_path, pin_version
 from api.services.mqtt_client import MQTTClient
 
 VECTORS = json.loads((Path(__file__).parent.parent / "vectors" / "version-compat.json").read_text())
@@ -17,16 +17,15 @@ def test_version_vectors(case):
     assert check_version(case["payload"], VECTORS["pin"]) == case["outcome"]
 
 
-def test_pin_comes_from_the_vendored_pin():
+def test_versions_come_from_the_pin_file():
     pin = json.loads(pin_path().read_text())
-    assert vitals_pin_version() == pin["pins"]["vitals"]["tag"].lstrip("v")
-    assert pin_version("alarms") == pin["pins"]["alarms"]["tag"].lstrip("v")
+    assert pin_version() == pin["tag"].lstrip("v")
 
 
 def test_missing_pin_stops_startup(monkeypatch, tmp_path):
-    monkeypatch.setattr("api.contract_pin.PIN_CANDIDATES", (tmp_path / "none.json",))
+    monkeypatch.setattr("api.contract_pin.DEFAULT_PIN", tmp_path / "none.json")
     with pytest.raises(FileNotFoundError):
-        vitals_pin_version()
+        pin_version()
 
 
 @pytest.mark.parametrize(

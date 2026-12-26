@@ -9,7 +9,7 @@ from typing import List, Optional
 
 import paho.mqtt.client as mqtt_lib
 
-from api.contract_pin import vitals_pin_version
+from api.contract_pin import pin_version
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +117,7 @@ class MQTTSimulator:
         payload = dict(_VITALS_CONTRACT_EXAMPLE)
         payload.update(
             {
-                "version": vitals_pin_version(),
+                "version": pin_version(),
                 "timestamp": timestamp or int(time.time() * 1000),
                 "hr": hr,
                 "bp_sys": bp_sys,

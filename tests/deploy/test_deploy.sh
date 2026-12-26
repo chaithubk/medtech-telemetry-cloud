@@ -15,10 +15,9 @@ expect() {
 }
 
 # The API drops a payload whose version does not match the pinned contract MAJOR.
-fixtures=tests/fixtures/contracts
-reading="$(jq -c --slurpfile pin "$fixtures/contract-pin.json" \
-  '.patient_id = "deploy-test" | .version = ($pin[0].pins.vitals.tag | ltrimstr("v"))' \
-  "$fixtures/vitals.example.json")"
+reading="$(jq -c --slurpfile pin "contracts/contract-pin.json" \
+  '.patient_id = "deploy-test" | .version = ($pin[0].tag | ltrimstr("v"))' \
+  "$(python3 scripts/contract_files.py examples/vitals/vitals.example.json)")"
 
 scripts/deploy.sh
 expect "stylesheet type" "$(curl -fsS -o /dev/null -w '%{content_type}' http://127.0.0.1:3000/static/style.css)" text/css

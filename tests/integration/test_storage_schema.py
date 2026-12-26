@@ -1,6 +1,5 @@
 """PostgreSQL behaviour that SQLite cannot stand in for: schema, upgrade and conflicts."""
 
-import json
 from pathlib import Path
 
 import pytest
@@ -10,11 +9,11 @@ from sqlalchemy.orm import sessionmaker
 
 from api.config import settings
 from api.services import database as db
+from scripts.contract_files import load
 
 pytestmark = pytest.mark.integration
 
 INIT_SQL = Path(__file__).resolve().parents[2] / "config" / "init.sql"
-CONTRACTS = Path(__file__).resolve().parents[1] / "fixtures" / "contracts"
 
 # Tables as created before patient_id and before the vitals quality enum.
 OLD_SCHEMA = """
@@ -99,7 +98,7 @@ def test_refused_reading_raises_storage_error(database):
 
 
 def _alarm_event(sequence, session="edge-1", **changes):
-    example = json.loads((CONTRACTS / "alarm-event.example.json").read_text())
+    example = load("examples/alarms/alarm-event.example.json")
     return {**example, "writer_session_id": session, "sequence": sequence, **changes}
 
 

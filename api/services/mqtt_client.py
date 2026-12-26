@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from api.config import settings
 from api.contract_compat import ACCEPT_NEWER_MINOR, REJECT, check_version
-from api.contract_pin import pin_version, vitals_pin_version
+from api.contract_pin import pin_version
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +49,7 @@ class MQTTClient:
         self.storage_dropped = 0
         self._tasks: List[asyncio.Task] = []
         # ADR 0003: a missing or malformed pin stops the service instead of ingesting unchecked.
-        self._vitals_pin = vitals_pin_version()
-        self._alarms_pin = pin_version("alarms")
+        self._contract_pin = pin_version()
         self.version_rejections = 0
         self._last_logged: Dict[str, float] = {}
 
@@ -159,7 +158,7 @@ class MQTTClient:
 
     async def _handle_vital(self, payload: dict):
         """Validate a vital payload and pass it on."""
-        if not self._version_accepted(payload, "Vital", self._vitals_pin):
+        if not self._version_accepted(payload, "Vital", self._contract_pin):
             return
 
         from api.models.mqtt_payload import VitalPayload
@@ -186,7 +185,7 @@ class MQTTClient:
 
     async def _handle_alarm_event(self, payload: dict):
         """Record an alarm transition the device reports. The cloud decides nothing here."""
-        if not self._version_accepted(payload, "Alarm event", self._alarms_pin):
+        if not self._version_accepted(payload, "Alarm event", self._contract_pin):
             return
 
         from api.models.mqtt_payload import AlarmEventPayload

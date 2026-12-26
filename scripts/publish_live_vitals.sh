@@ -16,7 +16,7 @@ SOURCE="${SOURCE:-live-sim}"
 PATIENT_ID="${PATIENT_ID:-P001}"
 COUNT="${COUNT:-0}"
 # Payload version = the pinned contract version, so the ingest version rule (ADR 0003) accepts it.
-CONTRACT_VERSION="${CONTRACT_VERSION:-$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['pins']['vitals']['tag'].lstrip('v'))" "$(dirname "$0")/../tests/fixtures/contracts/contract-pin.json")}"
+CONTRACT_VERSION="${CONTRACT_VERSION:-$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['tag'].lstrip('v'))" "$(dirname "$0")/../contracts/contract-pin.json")}"
 
 if ! command -v mosquitto_pub >/dev/null 2>&1; then
   echo "Error: mosquitto_pub not found. Install mosquitto-clients first." >&2

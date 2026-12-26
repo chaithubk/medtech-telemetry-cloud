@@ -51,6 +51,12 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Cache the contract files
+        uses: actions/cache@v4
+        with:
+          path: .contract-schemas
+          key: contract-files-${{ hashFiles('contracts/contract-pin.json') }}
+
       - name: Run unit tests
         run: |
           pytest tests/unit/ tests/acceptance/ -v --tb=short \
@@ -117,6 +123,12 @@ jobs:
             sleep 1
           done
           docker logs mqtt; exit 1
+
+      - name: Cache the contract files
+        uses: actions/cache@v4
+        with:
+          path: .contract-schemas
+          key: contract-files-${{ hashFiles('contracts/contract-pin.json') }}
 
       - name: Run integration tests
         run: |

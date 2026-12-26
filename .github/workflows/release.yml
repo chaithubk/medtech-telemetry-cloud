@@ -48,7 +48,7 @@ jobs:
             echo "::error::${version} must be greater than ${last}."
             exit 1
           fi
-          contract="$(jq -r '.pins.vitals.tag | ltrimstr("v")' tests/fixtures/contracts/contract-pin.json)"
+          contract="$(jq -r '.tag | ltrimstr("v")' contracts/contract-pin.json)"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "contract=${contract}" >> "$GITHUB_OUTPUT"
 

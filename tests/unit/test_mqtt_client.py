@@ -7,10 +7,10 @@ import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from api.contract_pin import pin_version, vitals_pin_version
+from api.contract_pin import pin_version
 from api.services.database import StorageError, StorageUnavailable
 
-PIN = vitals_pin_version()
+PIN = pin_version()
 
 
 VITAL = {"version": PIN, "patient_id": "A", "timestamp": 1_000_000, "o2_sat": 50.0}
@@ -230,7 +230,7 @@ class TestAlarmEvents:
     @staticmethod
     def _event(sequence=1, **changes):
         return {
-            "version": pin_version("alarms"),
+            "version": pin_version(),
             "writer_session_id": "edge-1",
             "sequence": sequence,
             "timestamp_ms": 1_000 + sequence,

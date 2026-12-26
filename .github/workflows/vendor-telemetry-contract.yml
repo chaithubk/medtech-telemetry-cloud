@@ -1,4 +1,4 @@
-name: Vendor Telemetry Contract
+name: Update Telemetry Contract
 
 on:
   repository_dispatch:
@@ -7,14 +7,14 @@ on:
     inputs:
       tag:
         description: >
-          Contract repo tag to vendor (e.g. v2.2.2).
+          Contract repo tag to pin (e.g. v2.2.2).
           Leave blank to use the latest published tag automatically.
         required: false
         default: ''
   workflow_call:
     inputs:
       tag:
-        description: Contract repo tag to vendor.
+        description: Contract repo tag to pin.
         required: false
         type: string
 
@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   vendor:
-    name: Vendor contract fixtures and open PR
+    name: Open contract update PR
     runs-on: ubuntu-latest
 
     steps:
@@ -56,24 +56,17 @@ jobs:
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
-          echo "Vendoring contract at tag: ${TAG} (commit: ${COMMIT})"
+          echo "Pinning contract at tag: ${TAG} (commit: ${COMMIT})"
 
-      - name: Download pinned fixtures at the target commit and update the pin
+      - name: Update the pin
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          COMMIT: ${{ steps.tag.outputs.commit }}
         run: |
-          TAG="${{ steps.tag.outputs.tag }}"
-          COMMIT="${{ steps.tag.outputs.commit }}"
-          DIR=tests/fixtures/contracts
-          BASE_URL="https://raw.githubusercontent.com/chaithubk/medtech-telemetry-contract/${COMMIT}"
-          # Each pin lists {source path in contract repo: fixture file name}.
-          jq -r '.pins[].files | to_entries[] | "\(.key) \(.value)"' "${DIR}/contract-pin.json" | sort -u |
-          while read -r SRC DEST; do
-            echo "Fetching ${SRC} -> ${DIR}/${DEST}"
-            curl -fsSL "${BASE_URL}/${SRC}" -o "${DIR}/${DEST}"
-          done
+          PIN=contracts/contract-pin.json
           jq --arg tag "${TAG}" --arg sha "${COMMIT}" \
-            '.pins |= with_entries(.value.tag = $tag | .value.commit_sha = $sha)' \
-            "${DIR}/contract-pin.json" > "${DIR}/contract-pin.json.tmp"
-          mv "${DIR}/contract-pin.json.tmp" "${DIR}/contract-pin.json"
+            '.tag = $tag | .commit_sha = $sha' "${PIN}" > "${PIN}.tmp"
+          mv "${PIN}.tmp" "${PIN}"
 
       - name: Vendor shared version helper (no-op until the tag ships helpers/)
         env:
@@ -100,21 +93,22 @@ jobs:
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
           COMMIT="${{ steps.tag.outputs.commit }}"
+          OLD_COMMIT=$(git show HEAD:contracts/contract-pin.json | jq -r .commit_sha)
           BRANCH="chore/vendor-telemetry-contract-${TAG}"
 
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -B "${BRANCH}"
-          git add tests/fixtures/contracts api/contract_compat.py tests/vectors/version-compat.json
-          git commit -m "chore: vendor telemetry contract ${TAG}" \
-                     -m "Re-vendored tests/fixtures/contracts from ${TAG} (commit ${COMMIT}) and updated contract-pin.json."
+          git add contracts api/contract_compat.py tests/vectors/version-compat.json
+          git commit -m "chore: update telemetry contract to ${TAG}" \
+                     -m "Pinned contracts/contract-pin.json to ${TAG} (commit ${COMMIT})."
           # Refresh the lease so a branch left by an earlier failed run is replaced.
           git fetch origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null || true
           git push --force-with-lease origin "${BRANCH}"
 
           PR_BODY="## Automated contract update
 
-          Vendored fixtures from [\`chaithubk/medtech-telemetry-contract@${TAG}\`](https://github.com/chaithubk/medtech-telemetry-contract/releases/tag/${TAG}).
+          Pins [\`chaithubk/medtech-telemetry-contract@${TAG}\`](https://github.com/chaithubk/medtech-telemetry-contract/releases/tag/${TAG}).
 
           | Field | Value |
           |---|---|
@@ -122,17 +116,17 @@ jobs:
           | Commit SHA | \`${COMMIT}\` |
 
           ### Review checklist
-          - [ ] Review fixture diff in \`tests/fixtures/contracts/\`
+          - [ ] Review the contract changes: https://github.com/chaithubk/medtech-telemetry-contract/compare/${OLD_COMMIT}...${COMMIT}
           - [ ] Review \`contract-pin.json\`
-          - [ ] Verify CI passes; payload models must accept the vendored examples
-          - [ ] If a model rejects a new example, fix the model, never the fixture"
+          - [ ] Verify CI passes; payload models must accept the contract examples
+          - [ ] If a model rejects a new example, fix the model, never the pin"
 
           PR_NUMBER=$(gh pr list --head "${BRANCH}" --base main --state open --json number --jq '.[0].number')
           if [ -n "${PR_NUMBER}" ] && [ "${PR_NUMBER}" != "null" ]; then
             echo "PR #${PR_NUMBER} already exists for ${BRANCH}; updating title/body."
-            gh pr edit "${PR_NUMBER}" --title "chore: vendor telemetry contract ${TAG}" --body "${PR_BODY}"
+            gh pr edit "${PR_NUMBER}" --title "chore: update telemetry contract to ${TAG}" --body "${PR_BODY}"
           else
-            gh pr create --title "chore: vendor telemetry contract ${TAG}" --body "${PR_BODY}" \
+            gh pr create --title "chore: update telemetry contract to ${TAG}" --body "${PR_BODY}" \
               --base main --head "${BRANCH}"
           fi
           gh pr edit "${BRANCH}" --add-label "contract-update" || true

@@ -74,3 +74,6 @@ Thumbs.db
 # Device login and broker key created by scripts/deploy.sh --device
 device-access/
 .device-access.*/
+
+# Files downloaded from medtech-telemetry-contract
+.contract-schemas/
