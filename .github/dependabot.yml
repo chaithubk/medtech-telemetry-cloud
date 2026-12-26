@@ -18,6 +18,10 @@ updates:
     groups:
       python-packages:
         patterns: ["*"]
+    ignore:
+      # 2.x needs a code change: the client constructor and callbacks differ.
+      - dependency-name: paho-mqtt
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: build
 
@@ -26,5 +30,9 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      # CI and the other services run Python 3.11, so a new Python version is a manual step.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     commit-message:
       prefix: build
