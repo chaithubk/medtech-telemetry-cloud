@@ -4,18 +4,17 @@ import json
 import logging
 import random
 import time
-from pathlib import Path
 from typing import List, Optional
 
 import paho.mqtt.client as mqtt_lib
 
-from api.contract_pin import vitals_pin_version
+from api.contract_pin import pin_version
+from scripts.contract_files import load
 
 logger = logging.getLogger(__name__)
 
-_CONTRACTS_DIR = Path(__file__).parent / "contracts"
-_ALARM_EVENT_EXAMPLE = json.loads((_CONTRACTS_DIR / "alarm-event.example.json").read_text())
-_VITALS_CONTRACT_EXAMPLE = json.loads((_CONTRACTS_DIR / "vitals.example.json").read_text())
+_ALARM_EVENT_EXAMPLE = load("examples/alarms/alarm-event.example.json")
+_VITALS_CONTRACT_EXAMPLE = load("examples/vitals/vitals.example.json")
 
 SCENARIOS = {
     "healthy": {
@@ -117,7 +116,7 @@ class MQTTSimulator:
         payload = dict(_VITALS_CONTRACT_EXAMPLE)
         payload.update(
             {
-                "version": vitals_pin_version(),
+                "version": pin_version(),
                 "timestamp": timestamp or int(time.time() * 1000),
                 "hr": hr,
                 "bp_sys": bp_sys,

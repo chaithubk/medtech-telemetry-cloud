@@ -20,9 +20,8 @@ trap cleanup EXIT
 sql() { docker compose exec -T postgres psql -U medtech -d telemetry -Atc "$1"; }
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-fixtures=tests/fixtures/contracts
-version="$(jq -r '.pins.vitals.tag | ltrimstr("v")' "$fixtures/contract-pin.json")"
-reading() { jq -c --arg p "$1" --arg v "$version" '.patient_id = $p | .version = $v' "$fixtures/vitals.example.json"; }
+version="$(jq -r '.tag | ltrimstr("v")' "contracts/contract-pin.json")"
+reading() { jq -c --arg p "$1" --arg v "$version" '.patient_id = $p | .version = $v' "$(python3 scripts/contract_files.py examples/vitals/vitals.example.json)"; }
 
 scripts/deploy.sh --device
 
@@ -60,7 +59,7 @@ echo "ok: the device's reading is stored; anonymous clients and the API cannot w
 
 docker run --rm --network host -v "$PWD/device-access/device:/access:ro" "$image" \
   mosquitto_pub -h 127.0.0.1 -p "$CLOUD_PORT" --cafile /access/ca.crt -u "$CLOUD_USERNAME" -P "$CLOUD_PASSWORD" \
-  -q 1 -t medtech/alarms/events -m "$(jq -c . "$fixtures/alarm-event.example.json")"
+  -q 1 -t medtech/alarms/events -m "$(jq -c . "$(python3 scripts/contract_files.py examples/alarms/alarm-event.example.json)")"
 for _ in $(seq 1 15); do
   [[ "$(sql "SELECT count(*) FROM alarm_events")" == 1 ]] && break
   sleep 1

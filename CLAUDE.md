@@ -31,7 +31,7 @@ These rules apply to every branch, commit, PR description and review comment in 
 ## Platform invariants
 
 - MQTT single writer per topic: `medtech/vitals/latest` (vitals-publisher), `medtech/predictions/sepsis` (edge-analytics). Flag any topic or schema drift in the PR.
-- Payloads follow `chaithubk/medtech-telemetry-contract`; consumers pin it by tag and commit in `contract-pin.json`. Do not hand-edit vendored schemas.
+- Payloads follow `chaithubk/medtech-telemetry-contract`; consumers pin it by tag and commit in `contract-pin.json`. This repo keeps no copies: `scripts/contract_files.py` downloads schemas and examples at the pinned commit for the tests.
 - No hardcoded hosts: read `MQTT_BROKER`, `MQTT_PORT` and other settings from the environment.
 - Synthetic data only. No PHI.
 
@@ -46,4 +46,4 @@ pytest tests/integration/ -m integration   # needs Postgres and Mosquitto
 
 ## Repo notes
 
-- Payload models must accept the vendored contract examples in `tests/fixtures/contracts/`; never adapt the simulator to the model instead of the contract.
+- Payload models must accept the examples of the pinned contract; never adapt the simulator to the model instead of the contract.

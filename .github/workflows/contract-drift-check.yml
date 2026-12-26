@@ -51,18 +51,14 @@ jobs:
             echo "Using latest tag from API: ${LATEST}"
           fi
 
-      - name: Compare pins with target
+      - name: Compare the pin with the target
         id: compare
         env:
           TARGET: ${{ steps.target.outputs.tag }}
         run: |
-          # Every pin in contract-pin.json must sit at the target tag.
-          DRIFT=false
-          for NAME in $(jq -r '.pins | keys[]' tests/fixtures/contracts/contract-pin.json); do
-            PINNED=$(jq -r --arg n "${NAME}" '.pins[$n].tag' tests/fixtures/contracts/contract-pin.json)
-            echo "${NAME}: pinned ${PINNED}, target ${TARGET}"
-            if [ "${PINNED}" != "${TARGET}" ]; then DRIFT=true; fi
-          done
+          PINNED="$(jq -r .tag contracts/contract-pin.json)"
+          echo "pinned ${PINNED}, target ${TARGET}"
+          if [ "${PINNED}" = "${TARGET}" ]; then DRIFT=false; else DRIFT=true; fi
           echo "drift=${DRIFT}" >> "$GITHUB_OUTPUT"
 
   auto-vendor:
@@ -86,5 +82,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.CD_PAT || github.token }}
         run: |
-          TAG="$(jq -r '.pins.vitals.tag' tests/fixtures/contracts/contract-pin.json)"
+          TAG="$(jq -r '.tag' contracts/contract-pin.json)"
           bash .github/scripts/contract_helper_sync.sh verify "$TAG" api/contract_compat.py tests/vectors/version-compat.json

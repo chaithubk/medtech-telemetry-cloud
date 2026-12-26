@@ -11,9 +11,9 @@ permissions:
   contents: read
 
 jobs:
-  # ── 1. Code Quality ────────────────────────────────────────────────
+  # ── 1. Lint ───────────────────────────────────────────────────────
   code-quality:
-    name: Code Quality
+    name: Lint
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -36,7 +36,7 @@ jobs:
 
   # ── 2. Unit Tests ──────────────────────────────────────────────────
   unit-tests:
-    name: Unit Tests
+    name: Unit tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -50,6 +50,12 @@ jobs:
 
       - name: Install dependencies
         run: pip install -r requirements.txt
+
+      - name: Cache the contract files
+        uses: actions/cache@v4
+        with:
+          path: .contract-schemas
+          key: contract-files-${{ hashFiles('contracts/contract-pin.json') }}
 
       - name: Run unit tests
         run: |
@@ -74,7 +80,7 @@ jobs:
 
   # ── 3. Integration Tests ───────────────────────────────────────────
   integration-tests:
-    name: Integration Tests
+    name: Integration tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -118,6 +124,12 @@ jobs:
           done
           docker logs mqtt; exit 1
 
+      - name: Cache the contract files
+        uses: actions/cache@v4
+        with:
+          path: .contract-schemas
+          key: contract-files-${{ hashFiles('contracts/contract-pin.json') }}
+
       - name: Run integration tests
         run: |
           pytest tests/integration/ -v --tb=short -m integration -p no:warnings
@@ -130,9 +142,9 @@ jobs:
           INFLUXDB_TOKEN: ""
           LOGLEVEL: WARNING
 
-  # ── 4. Docker Build ────────────────────────────────────────────────
+  # ── 4. Image build ─────────────────────────────────────────────────
   docker-build:
-    name: Docker Build
+    name: Image build
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -164,9 +176,9 @@ jobs:
           test -f tests/unit/test_mqtt_payloads.py  && echo "  ✅ unit tests"
           echo "✅ All required files present"
 
-  # ── 5. E2E Simulator Pipeline ──────────────────────────────────────
+  # ── 5. E2E tests ───────────────────────────────────────────────────
   e2e-simulator:
-    name: E2E Simulator Pipeline
+    name: E2E tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -218,7 +230,7 @@ jobs:
 
   # ── 6. Local deploy: upgrade, backup and restore ───────────────────
   deploy-test:
-    name: Deploy Test
+    name: Deploy test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

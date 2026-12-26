@@ -4,13 +4,12 @@ Limits mirror medtech-telemetry-contract docs/adr/0002-vitals-validity-ranges.md
 accepted (inclusive) and the value just outside it is rejected; NaN is rejected.
 """
 
-import json
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from api.models.mqtt_payload import VITAL_RANGES, VitalPayload
+from scripts.contract_files import load
 
 ADR_LIMITS = {
     "hr": (20, 300),
@@ -26,9 +25,7 @@ ADR_LIMITS = {
     "qsofa_score": (0, 3),
 }
 EPS = 0.01
-EXAMPLE = json.loads(
-    (Path(__file__).parent.parent / "fixtures" / "contracts" / "vitals.example.json").read_text()
-)
+EXAMPLE = load("examples/vitals/vitals.example.json")
 
 
 def _build(**overrides) -> VitalPayload:
