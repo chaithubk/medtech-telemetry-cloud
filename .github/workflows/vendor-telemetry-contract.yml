@@ -29,7 +29,7 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -67,6 +67,7 @@ jobs:
           jq --arg tag "${TAG}" --arg sha "${COMMIT}" \
             '.tag = $tag | .commit_sha = $sha' "${PIN}" > "${PIN}.tmp"
           mv "${PIN}.tmp" "${PIN}"
+          python3 scripts/contract_files.py --update-hashes
 
       - name: Vendor shared version helper (no-op until the tag ships helpers/)
         env:

@@ -4,7 +4,6 @@ Limits mirror medtech-telemetry-contract docs/adr/0002-vitals-validity-ranges.md
 accepted (inclusive) and the value just outside it is rejected; NaN is rejected.
 """
 
-
 import pytest
 from pydantic import ValidationError
 

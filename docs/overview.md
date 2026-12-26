@@ -22,7 +22,7 @@ Moved from the root README.
 | Time-Series DB | InfluxDB 2.7 | Vital-sign trend queries |
 | Relational DB | PostgreSQL 15 | Vitals, predictions, alarm events |
 | Cache / Session | Redis 7 | WebSocket session store |
-| API Server | Python 3.10 / FastAPI | REST + WebSocket endpoints |
+| API Server | Python 3.11 / FastAPI | REST + WebSocket endpoints |
 | Frontend | HTML / CSS / JavaScript | Web dashboard |
 | Orchestration | Docker Compose | Local deployment |
 
