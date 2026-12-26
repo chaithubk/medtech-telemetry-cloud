@@ -43,9 +43,12 @@ class TestVitalPayload:
         with pytest.raises(ValidationError):
             VitalPayload(timestamp=1000, hr=500)
 
-    def test_hr_zero_raises(self):
+    def test_a_stopped_heart_is_stored_as_zero(self):
+        assert VitalPayload(timestamp=1000, hr=0).hr == 0
+
+    def test_hr_negative_raises(self):
         with pytest.raises(ValidationError):
-            VitalPayload(timestamp=1000, hr=0)
+            VitalPayload(timestamp=1000, hr=-1)
 
     def test_o2_sat_above_100_raises(self):
         with pytest.raises(ValidationError):
