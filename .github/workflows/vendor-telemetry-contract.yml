@@ -67,6 +67,7 @@ jobs:
           jq --arg tag "${TAG}" --arg sha "${COMMIT}" \
             '.tag = $tag | .commit_sha = $sha' "${PIN}" > "${PIN}.tmp"
           mv "${PIN}.tmp" "${PIN}"
+          python3 scripts/contract_files.py --update-hashes
 
       - name: Vendor shared version helper (no-op until the tag ships helpers/)
         env:

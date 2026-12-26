@@ -1,6 +1,8 @@
 """Contract files come from the pinned commit. Needs no network."""
 
+import hashlib
 import io
+import json
 import tarfile
 import urllib.error
 from pathlib import Path
@@ -43,6 +45,7 @@ def github(monkeypatch, tmp_path):
         "commit_sha": "abc123",
         "schemas": {"medtech/vitals/latest": NAME},
         "examples": {"medtech/vitals/latest": EXAMPLE},
+        "sha256": {name: hashlib.sha256(content).hexdigest() for name, content in FILES.items()},
     }
     monkeypatch.setattr(contract_files, "PIN", pin)
     monkeypatch.setattr(contract_files.urllib.request, "urlopen", urlopen)
@@ -92,6 +95,39 @@ def test_a_file_missing_from_the_commit_is_named(github):
     answers.append(archive({NAME: b"{}"}))
     with pytest.raises(RuntimeError, match="vitals.example.json is not in owner/contract"):
         contract_files.load(NAME)
+
+
+def test_a_download_with_another_hash_is_refused(github, tmp_path):
+    answers, _ = github
+    answers.append(archive({**FILES, NAME: b"{}"}))
+    with pytest.raises(RuntimeError, match="vitals.schema.json: SHA-256 .* is not the pinned"):
+        contract_files.load(NAME)
+    assert not list(tmp_path.rglob("*.json"))
+
+
+def test_a_changed_local_file_is_replaced(github):
+    answers, urls = github
+    answers += [archive(FILES)] * 2
+    contract_files.path(NAME).write_bytes(b"{}")
+    assert contract_files.load(NAME) == {"type": "object"}
+    assert len(urls) == 2
+
+
+def test_a_pin_without_a_hash_is_refused(github):
+    contract_files.PIN["sha256"] = {}
+    with pytest.raises(RuntimeError, match="no sha256 .*vitals.example.json"):
+        contract_files.load(NAME)
+
+
+def test_update_hashes_follows_a_moved_pin(github, monkeypatch, tmp_path):
+    answers, _ = github
+    answers.append(archive(FILES))
+    expected = dict(contract_files.PIN)
+    contract_files.PIN["sha256"] = {"schemas/old.json": "0"}
+    pin_file = tmp_path / "contract-pin.json"
+    monkeypatch.setattr(contract_files, "PIN_FILE", pin_file)
+    contract_files.update_hashes()
+    assert json.loads(pin_file.read_text()) == expected
 
 
 def test_repo_keeps_only_the_pin():

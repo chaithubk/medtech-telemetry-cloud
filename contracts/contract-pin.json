@@ -10,5 +10,12 @@
     "medtech/vitals/latest": "examples/vitals/vitals.example.json",
     "medtech/predictions/sepsis": "examples/predictions/predictions.example.json",
     "medtech/alarms/events": "examples/alarms/alarm-event.example.json"
+  },
+  "sha256": {
+    "examples/alarms/alarm-event.example.json": "f15dfcfc49a6f4d9c9edd12c5ae3910773a846ed43e040666af9ba649eaf475b",
+    "examples/predictions/predictions.example.json": "f8631ffd2317bbf85220084708dc162117f3c30433a60b68a98234a37ab1e0d1",
+    "examples/vitals/vitals.example.json": "4f3187744ec055b36ca6d62f8ef0c6dfbb94d26fce9b1cd6868505781e28e6b9",
+    "schemas/alarms/alarm-event.schema.json": "130deb7f387a27f44fd483e9c8dbd0eb9d36fcde5be3f1588f019efac839e206",
+    "schemas/predictions/predictions.schema.json": "5aad20fa636618978dce180d2dcb63aedc7f61f6faec796910691b72c4b4d0de"
   }
 }
