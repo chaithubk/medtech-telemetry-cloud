@@ -1,4 +1,4 @@
-# Actions are pinned to commits, so they only move through these pull requests.
+# Actions, packages and the base image are pinned, so they only move through these pull requests.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -10,3 +10,21 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: ci
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      python-packages:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
+
+  # Dockerfile.api
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build
