@@ -136,7 +136,7 @@ def test_restored_older_backup_is_upgraded_again(database):
 
 
 def test_unreachable_database_is_retryable(monkeypatch):
-    engine = create_engine("postgresql://x:x@127.0.0.1:1/x")
+    engine = create_engine("postgresql+psycopg2://x:x@127.0.0.1:1/x")
     monkeypatch.setattr(db, "SessionLocal", sessionmaker(bind=engine))
     with pytest.raises(db.StorageUnavailable):
         db._insert_vital_sync(_vital("A"))
