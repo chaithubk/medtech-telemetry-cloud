@@ -11,12 +11,12 @@ from api.models.mqtt_payload import VITAL_RANGES, VitalPayload
 from scripts.contract_files import load
 
 ADR_LIMITS = {
-    "hr": (20, 300),
-    "bp_sys": (30, 300),
-    "bp_dia": (10, 200),
-    "o2_sat": (30, 100),
+    "hr": (0, 300),
+    "bp_sys": (0, 300),
+    "bp_dia": (0, 200),
+    "o2_sat": (0, 100),
     "temperature": (25, 45),
-    "respiratory_rate": (2, 80),
+    "respiratory_rate": (0, 80),
     "wbc": (0.1, 500),
     "lactate": (0.1, 30),
     "creatinine": (0.1, 30),

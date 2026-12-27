@@ -7,16 +7,16 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 # Vitals contract v2.1.1 (chaithubk/medtech-telemetry-contract, schemas/vitals/vitals.schema.json)
 VALID_QUALITY = {"good", "degraded", "poor"}
 
-# Physiological plausibility limits, inclusive (field: (min, max)). Reject only values that cannot
-# be a real measurement. Source of truth: medtech-telemetry-contract
-# docs/adr/0002-vitals-validity-ranges.md; keep in step with it and with edge-analytics.
+# Plausibility limits, inclusive (field: (min, max)). Reject only values that cannot be a real
+# measurement. A 0 can be: no heartbeat, breath or pulse (contract 3.2.0). Source of truth:
+# medtech-telemetry-contract docs/adr/0002-vitals-validity-ranges.md; keep in step with it.
 VITAL_RANGES = {
-    "hr": (20.0, 300.0),
-    "bp_sys": (30.0, 300.0),
-    "bp_dia": (10.0, 200.0),
-    "o2_sat": (30.0, 100.0),
+    "hr": (0.0, 300.0),
+    "bp_sys": (0.0, 300.0),
+    "bp_dia": (0.0, 200.0),
+    "o2_sat": (0.0, 100.0),
     "temperature": (25.0, 45.0),
-    "respiratory_rate": (2.0, 80.0),
+    "respiratory_rate": (0.0, 80.0),
     "wbc": (0.1, 500.0),
     "lactate": (0.1, 30.0),
     "creatinine": (0.1, 30.0),
