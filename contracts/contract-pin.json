@@ -1,7 +1,7 @@
 {
   "contract_repo": "chaithubk/medtech-telemetry-contract",
-  "tag": "v3.1.0",
-  "commit_sha": "ddd42db074e551ee05deb379f9f77538ff0fd9a3",
+  "tag": "v3.2.0",
+  "commit_sha": "cdb556eade005f11692324c87aee28f5bf9569ec",
   "schemas": {
     "medtech/predictions/sepsis": "schemas/predictions/predictions.schema.json",
     "medtech/alarms/events": "schemas/alarms/alarm-event.schema.json"
@@ -12,9 +12,9 @@
     "medtech/alarms/events": "examples/alarms/alarm-event.example.json"
   },
   "sha256": {
-    "examples/alarms/alarm-event.example.json": "f15dfcfc49a6f4d9c9edd12c5ae3910773a846ed43e040666af9ba649eaf475b",
-    "examples/predictions/predictions.example.json": "f8631ffd2317bbf85220084708dc162117f3c30433a60b68a98234a37ab1e0d1",
-    "examples/vitals/vitals.example.json": "4f3187744ec055b36ca6d62f8ef0c6dfbb94d26fce9b1cd6868505781e28e6b9",
+    "examples/alarms/alarm-event.example.json": "369bcde4c2bb30b1ce7ffcfae85304382c8457051368579d9da326d207046839",
+    "examples/predictions/predictions.example.json": "6316760630db7e6ab7657780c43acaf9730ffd61c160b9d918a069a99982d80f",
+    "examples/vitals/vitals.example.json": "dce2f5002125ac4fac84b02efebc1b46c19c65c83e5aa51219aad5e6e4f42b0b",
     "schemas/alarms/alarm-event.schema.json": "130deb7f387a27f44fd483e9c8dbd0eb9d36fcde5be3f1588f019efac839e206",
     "schemas/predictions/predictions.schema.json": "5aad20fa636618978dce180d2dcb63aedc7f61f6faec796910691b72c4b4d0de"
   }
