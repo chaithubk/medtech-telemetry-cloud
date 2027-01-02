@@ -21,17 +21,19 @@ jobs:
   release:
     name: Build, test and publish
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: write
-      packages: write
+      contents: write # create the tag and the release
+      packages: write # push the image
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/medtech-telemetry-cloud
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Resolve versions
         id: version
@@ -64,21 +66,10 @@ jobs:
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             -t "${IMAGE}:${VERSION}" -t "${IMAGE}:latest" .
 
-      - name: Deploy, redeploy and restore
-        run: bash tests/deploy/test_deploy.sh "${IMAGE}:${{ steps.version.outputs.version }}"
-
-      - name: Check out medtech-platform
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Deploy and test the image
+        uses: ./.github/actions/deploy-test
         with:
-          repository: chaithubk/medtech-platform
-          ref: v2.6.0
-          path: medtech-platform
-
-      - name: Receive telemetry from the platform stack
-        run: bash tests/deploy/test_platform_flow.sh "${IMAGE}:${{ steps.version.outputs.version }}" medtech-platform/docker-compose.yml
-
-      - name: Receive telemetry from an enrolled device
-        run: bash tests/deploy/test_device_flow.sh "${IMAGE}:${{ steps.version.outputs.version }}"
+          image: ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
 
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
