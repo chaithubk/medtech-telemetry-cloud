@@ -1,0 +1,6 @@
+# The medtech-platform release that the deploy test receives telemetry from. Not a stack to
+# run: a compose file is a format Dependabot can update, so each platform release opens a
+# pull request here.
+services:
+  platform:
+    image: ghcr.io/chaithubk/medtech-platform:v2.9.0

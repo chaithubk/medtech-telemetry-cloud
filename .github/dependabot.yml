@@ -1,4 +1,5 @@
-# Actions, packages and the base image are pinned, so they only move through these pull requests.
+# Actions, packages, the base image and the platform release are pinned, so they only move
+# through these pull requests.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -38,3 +39,15 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
     commit-message:
       prefix: build
+
+  # The medtech-platform release that the deploy test runs against.
+  - package-ecosystem: docker-compose
+    directory: /tests/deploy/platform
+    schedule:
+      interval: daily
+    # Dependabot waits 3 days after a release by default. This image is our own.
+    cooldown:
+      exclude: ["*"]
+    commit-message:
+      prefix: chore
+      include: scope
