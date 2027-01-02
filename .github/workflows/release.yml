@@ -56,6 +56,16 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "contract=${contract}" >> "$GITHUB_OUTPUT"
 
+      # Before the build, so a problem with the notes stops the release early.
+      - name: Write the release notes
+        uses: ./.github/actions/release-notes
+        with:
+          version: ${{ steps.version.outputs.version }}
+          output: ${{ runner.temp }}/release-notes.md
+          details: |
+            **Telemetry contract:** ${{ steps.version.outputs.contract }}
+            **Image:** `${{ env.IMAGE }}:${{ steps.version.outputs.version }}`
+
       - name: Build image
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -108,11 +118,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
-          CONTRACT: ${{ steps.version.outputs.contract }}
+          NOTES_FILE: ${{ runner.temp }}/release-notes.md
           SBOM_FILE: ${{ runner.temp }}/medtech-telemetry-cloud-${{ steps.version.outputs.version }}.spdx.json
         run: |
           gh release create "$VERSION" --target "$GITHUB_SHA" --title "Release ${VERSION}" \
-            --notes "Contract: ${CONTRACT}. Image: \`${IMAGE}:${VERSION}\`" --generate-notes \
+            --notes-file "$NOTES_FILE" \
             "$SBOM_FILE" "${SBOM_FILE%.spdx.json}.packages.txt"
 
   # Report only: it runs after the release. To let a critical vulnerability that has a fix
