@@ -1,8 +1,8 @@
 name: Update Telemetry Contract
 
+# Pins a contract tag in contracts/contract-pin.json and opens the update PR.
+# Called by contract-drift-check.yml (which owns the release dispatch) or run by hand.
 on:
-  repository_dispatch:
-    types: [contract-release-published]
   workflow_dispatch:
     inputs:
       tag:
@@ -10,7 +10,7 @@ on:
           Contract repo tag to pin (e.g. v2.2.2).
           Leave blank to use the latest published tag automatically.
         required: false
-        default: ''
+        default: ""
   workflow_call:
     inputs:
       tag:
@@ -19,32 +19,37 @@ on:
         type: string
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+
+concurrency:
+  group: vendor-telemetry-contract
+  cancel-in-progress: false
 
 jobs:
   vendor:
     name: Open contract update PR
-    runs-on: ubuntu-latest
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the update branch
+      pull-requests: write # open or edit the update PR
     steps:
+      # Credentials stay on the checkout: this job pushes the update branch.
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Resolve target tag and commit SHA
         id: tag
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_TAG: ${{ inputs.tag || github.event.inputs.tag || github.event.client_payload.tag }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           TAG="${INPUT_TAG}"
           if [ -z "${TAG}" ]; then
             TAG=$(gh api "repos/chaithubk/medtech-telemetry-contract/tags?per_page=100" \
               --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
           fi
-          if ! echo "${TAG}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+          if ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "${TAG}"; then
             echo "::error::Could not resolve a SemVer target tag (got '${TAG}')."
             exit 1
           fi
@@ -72,14 +77,17 @@ jobs:
       - name: Vendor shared version helper (no-op until the tag ships helpers/)
         env:
           GH_TOKEN: ${{ secrets.CD_PAT || secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          bash .github/scripts/contract_helper_sync.sh fetch "${{ steps.tag.outputs.tag }}" api/contract_compat.py tests/vectors/version-compat.json
+          bash .github/scripts/contract_helper_sync.sh fetch "$TAG" api/contract_compat.py tests/vectors/version-compat.json
 
       - name: Check for changes
         id: diff
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           if git diff --quiet; then
-            echo "No changes - already at ${{ steps.tag.outputs.tag }}."
+            echo "No changes - already at ${TAG}."
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
           else
             echo "has_changes=true" >> "$GITHUB_OUTPUT"
@@ -91,9 +99,9 @@ jobs:
           # PRs opened with GITHUB_TOKEN do not start pull_request workflows, so the required
           # CI Status check would never run. CD_PAT is the secret publisher, UI and edge use.
           GH_TOKEN: ${{ secrets.CD_PAT || secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          COMMIT: ${{ steps.tag.outputs.commit }}
         run: |
-          TAG="${{ steps.tag.outputs.tag }}"
-          COMMIT="${{ steps.tag.outputs.commit }}"
           OLD_COMMIT=$(git show HEAD:contracts/contract-pin.json | jq -r .commit_sha)
           BRANCH="chore/vendor-telemetry-contract-${TAG}"
 
