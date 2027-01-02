@@ -103,4 +103,4 @@ jobs:
         run: |
           gh release create "$VERSION" --target "$GITHUB_SHA" --title "Release ${VERSION}" \
             --notes "Contract: ${CONTRACT}. Image: \`${IMAGE}:${VERSION}\`" --generate-notes \
-            "$SBOM_FILE"
+            "$SBOM_FILE" "${SBOM_FILE%.spdx.json}.packages.txt"

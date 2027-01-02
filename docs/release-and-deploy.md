@@ -8,7 +8,8 @@ Run the [Release workflow](https://github.com/chaithubk/medtech-telemetry-cloud/
 
 - `ghcr.io/chaithubk/medtech-telemetry-cloud:v2.0.0` and `:latest`
 - the `v2.0.0` tag and GitHub release, with the pinned contract version in the notes
-- `medtech-telemetry-cloud-v2.0.0.spdx.json` on the release: an SPDX 2.2 list of every package in the image, with the image digest
+- `medtech-telemetry-cloud-v2.0.0.spdx.json` on the release: an SPDX 2.2 list of every package in the image, with the image digest, for audit tools and scanners
+- `medtech-telemetry-cloud-v2.0.0.packages.txt` on the release: the same list for people
 
 If the SBOM cannot be written, `:latest` does not move and no release is created. CI writes one on every pull request too (**Deploy test**, artifact `sbom`).
 
