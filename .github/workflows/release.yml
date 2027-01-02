@@ -81,15 +81,26 @@ jobs:
       - name: Push image
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          docker push "${IMAGE}:${VERSION}"
-          docker push "${IMAGE}:latest"
+        run: docker push "${IMAGE}:${VERSION}"
+
+      # Before latest moves and the release is created, so there is no release without an
+      # SBOM. Reads the published image, so the SBOM names its registry digest.
+      - name: Generate the SBOM
+        uses: ./.github/actions/generate-sbom
+        with:
+          image: registry:${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+          output: ${{ runner.temp }}/medtech-telemetry-cloud-${{ steps.version.outputs.version }}.spdx.json
+
+      - name: Push latest
+        run: docker push "${IMAGE}:latest"
 
       - name: Create tag and GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
           CONTRACT: ${{ steps.version.outputs.contract }}
+          SBOM_FILE: ${{ runner.temp }}/medtech-telemetry-cloud-${{ steps.version.outputs.version }}.spdx.json
         run: |
           gh release create "$VERSION" --target "$GITHUB_SHA" --title "Release ${VERSION}" \
-            --notes "Contract: ${CONTRACT}. Image: \`${IMAGE}:${VERSION}\`" --generate-notes
+            --notes "Contract: ${CONTRACT}. Image: \`${IMAGE}:${VERSION}\`" --generate-notes \
+            "$SBOM_FILE"
