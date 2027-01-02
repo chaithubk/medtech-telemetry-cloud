@@ -13,6 +13,11 @@ Run the [Release workflow](https://github.com/chaithubk/medtech-telemetry-cloud/
 
 If the SBOM cannot be written, `:latest` does not move and no release is created. CI writes one on every pull request too (**Deploy test**, artifact `sbom`).
 
+CI then checks the SBOM for known vulnerabilities with Grype (`.github/actions/scan-sbom`), including
+the Debian packages that pip-audit does not see. A release does the same for the published image.
+The fixes to make are listed on the **Summary** page of the run, and in the artifact `vulnerability-report`
+of a release. It reports only and blocks nothing. To change that, see `vulnerability-report` in `release.yml`.
+
 A contract MAJOR change needs a service MAJOR bump (ADR 0003).
 
 GitHub may create the package as private on the first release. If `scripts/deploy.sh` cannot pull the image, make the package public in its settings or run `docker login ghcr.io`.
