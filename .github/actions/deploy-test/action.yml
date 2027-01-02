@@ -1,0 +1,39 @@
+name: Deploy test
+description: >-
+  Deploy an image with scripts/deploy.sh and check that data survives a redeploy
+  and a restore, and that telemetry arrives from the medtech-platform stack and
+  from an enrolled device. CI and the release run the same checks.
+
+inputs:
+  image:
+    description: Full reference of a locally available image to test.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Deploy, redeploy and restore
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: bash tests/deploy/test_deploy.sh "$IMAGE"
+
+    - name: Check out medtech-platform
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: chaithubk/medtech-platform
+        ref: v2.6.0
+        path: medtech-platform
+        persist-credentials: false
+
+    - name: Receive telemetry from the platform stack
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: bash tests/deploy/test_platform_flow.sh "$IMAGE" medtech-platform/docker-compose.yml
+
+    - name: Receive telemetry from an enrolled device
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: bash tests/deploy/test_device_flow.sh "$IMAGE"
