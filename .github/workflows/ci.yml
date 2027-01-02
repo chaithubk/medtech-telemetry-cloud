@@ -222,7 +222,7 @@ jobs:
           persist-credentials: false
 
       - name: Install mosquitto-clients
-        run: sudo apt-get install -y mosquitto-clients
+        run: sudo apt-get update -q && sudo apt-get install -y -q mosquitto-clients
 
       - name: Start full stack
         run: |

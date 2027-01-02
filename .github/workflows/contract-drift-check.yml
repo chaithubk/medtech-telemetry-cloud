@@ -93,7 +93,7 @@ jobs:
 
       - name: Compare helper and vectors with the pinned contract tag (no-op until it ships helpers/)
         env:
-          GH_TOKEN: ${{ secrets.CD_PAT || github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           TAG="$(jq -r '.tag' contracts/contract-pin.json)"
           bash .github/scripts/contract_helper_sync.sh verify "$TAG" api/contract_compat.py tests/vectors/version-compat.json
