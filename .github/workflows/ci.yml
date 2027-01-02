@@ -1,32 +1,49 @@
-name: Cloud API Tests
+name: CI
 
+# Required check for the main ruleset: "CI Status". It always reports, and fails
+# when any job below fails or is cancelled.
 on:
-  push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [main]
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  # ── 1. Lint ───────────────────────────────────────────────────────
-  code-quality:
-    name: Lint
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
+  workflow-lint:
+    name: Workflow lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.11"
-          cache: pip
+          persist-credentials: false
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
+      - name: Lint workflows
+        uses: ./.github/actions/lint-workflows
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          requirements: requirements.txt
 
       - name: Check formatting (black)
         run: black --check api/ tests/ --line-length 100
@@ -36,39 +53,36 @@ jobs:
 
   dependency-scan:
     name: Dependency scan
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.11"
-          cache: pip
+          persist-credentials: false
 
-      - name: Install pip-audit
-        run: pip install pip-audit==2.10.1
+      - name: Set up Python environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          packages: pip-audit==2.10.1
 
       - name: Check for known vulnerabilities (direct and transitive)
         run: pip-audit -r requirements.txt
 
-  # ── 2. Unit Tests ──────────────────────────────────────────────────
   unit-tests:
     name: Unit tests
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.11"
-          cache: pip
+          persist-credentials: false
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
+      - name: Set up Python environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          requirements: requirements.txt
 
       - name: Cache the contract files
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -97,12 +111,10 @@ jobs:
           name: coverage-report
           path: coverage.xml
 
-  # ── 3. Integration Tests ───────────────────────────────────────────
   integration-tests:
     name: Integration tests
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:15-alpine
@@ -119,15 +131,15 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.11"
-          cache: pip
+          persist-credentials: false
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
+      - name: Set up Python environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          requirements: requirements.txt
 
       - name: Apply database schema
         run: |
@@ -137,7 +149,7 @@ jobs:
         run: |
           docker run -d --name mqtt -p 1883:1883 eclipse-mosquitto:2.0.20 \
             mosquitto -c /mosquitto-no-auth.conf
-          for i in $(seq 1 15); do
+          for _ in $(seq 1 15); do
             docker exec mqtt mosquitto_sub -t '$SYS/broker/version' -C 1 -W 2 >/dev/null 2>&1 && exit 0
             sleep 1
           done
@@ -161,14 +173,15 @@ jobs:
           INFLUXDB_TOKEN: ""
           LOGLEVEL: WARNING
 
-  # ── 4. Image build ─────────────────────────────────────────────────
-  docker-build:
+  image-build:
     name: Image build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Build API image
         run: |
@@ -183,26 +196,30 @@ jobs:
 
       - name: Check required files
         run: |
-          echo "Checking required files..."
-          test -f requirements.txt         && echo "  ✅ requirements.txt"
-          test -f Dockerfile.api           && echo "  ✅ Dockerfile.api"
-          test -f config/init.sql          && echo "  ✅ config/init.sql"
-          test -f frontend/html/index.html && echo "  ✅ dashboard HTML"
-          test -f api/services/mqtt_client.py  && echo "  ✅ mqtt_client.py"
-          test -f api/services/database.py     && echo "  ✅ database.py"
-          test -f api/models/mqtt_payload.py   && echo "  ✅ mqtt_payload.py"
-          test -f tests/fixtures/mqtt_simulator.py && echo "  ✅ mqtt_simulator.py"
-          test -f tests/unit/test_mqtt_payloads.py  && echo "  ✅ unit tests"
-          echo "✅ All required files present"
+          status=0
+          for file in \
+            requirements.txt \
+            Dockerfile.api \
+            config/init.sql \
+            frontend/html/index.html \
+            api/services/mqtt_client.py \
+            api/services/database.py \
+            api/models/mqtt_payload.py \
+            tests/fixtures/mqtt_simulator.py \
+            tests/unit/test_mqtt_payloads.py; do
+            test -f "$file" || { echo "::error::${file} is missing"; status=1; }
+          done
+          exit "$status"
 
-  # ── 5. E2E tests ───────────────────────────────────────────────────
-  e2e-simulator:
+  e2e-tests:
     name: E2E tests
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install mosquitto-clients
         run: sudo apt-get install -y mosquitto-clients
@@ -223,13 +240,11 @@ jobs:
           done
           curl -sf http://localhost:8000/health || { echo "❌ API never became healthy"; docker compose logs api; exit 1; }
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Set up Python environment
+        uses: ./.github/actions/setup-python-env
         with:
-          python-version: "3.11"
-          cache: pip
-
-      - name: Install test dependencies
-        run: pip install "requests>=2.28" "websockets>=11" "pytest==9.0.3" "pytest-asyncio==1.5.0"
+          requirements: requirements.txt
+          packages: "requests>=2.28"
 
       - name: Run E2E simulator tests
         run: pytest tests/e2e/ -v --tb=short -p no:warnings
@@ -247,42 +262,31 @@ jobs:
         if: always()
         run: docker compose down
 
-  # ── 6. Local deploy: upgrade, backup and restore ───────────────────
   deploy-test:
     name: Deploy test
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Build candidate image
         run: docker build -t medtech-telemetry-cloud:candidate -f Dockerfile.api .
 
-      - name: Deploy, redeploy and restore
-        run: bash tests/deploy/test_deploy.sh medtech-telemetry-cloud:candidate
-
-      - name: Check out medtech-platform
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Deploy and test the image
+        uses: ./.github/actions/deploy-test
         with:
-          repository: chaithubk/medtech-platform
-          ref: v2.6.0
-          path: medtech-platform
-
-      - name: Receive telemetry from the platform stack
-        run: bash tests/deploy/test_platform_flow.sh medtech-telemetry-cloud:candidate medtech-platform/docker-compose.yml
-
-      - name: Receive telemetry from an enrolled device
-        run: bash tests/deploy/test_device_flow.sh medtech-telemetry-cloud:candidate
+          image: medtech-telemetry-cloud:candidate
 
   # Aggregate gate: the single required check for branch rulesets. Lists every
   # job in this workflow; skipped jobs count as passed, failed/cancelled do not.
   ci-status:
     name: CI Status
     if: always()
-    needs: [code-quality, dependency-scan, unit-tests, integration-tests, docker-build, e2e-simulator, deploy-test]
-    runs-on: ubuntu-latest
+    needs: [workflow-lint, lint, dependency-scan, unit-tests, integration-tests, image-build, e2e-tests, deploy-test]
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}
     steps:
