@@ -5,9 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1
 
 WORKDIR /app
 
-# Install system dependencies
+# curl, for the health check
 RUN apt-get update && apt-get install -y \
-    postgresql-client \
     curl \
     --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
