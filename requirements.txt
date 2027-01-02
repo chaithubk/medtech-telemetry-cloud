@@ -1,5 +1,5 @@
 # Core
-fastapi==0.170.2
+fastapi==0.170.4
 starlette==1.11.2
 uvicorn[standard]==0.58.0
 pydantic==2.14.4
@@ -15,7 +15,7 @@ psycopg2-binary==2.9.13
 influxdb-client==1.50.0
 
 # Async
-anyio==4.16.0
+anyio==4.17.0
 httpx==0.29.0
 websockets==17.4
 
