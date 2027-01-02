@@ -18,11 +18,20 @@ runs:
         IMAGE: ${{ inputs.image }}
       run: bash tests/deploy/test_deploy.sh "$IMAGE"
 
+    - name: Read the medtech-platform version
+      id: platform
+      shell: bash
+      run: |
+        set -euo pipefail
+        ref="$(sed -n 's/^ *image: .*medtech-platform://p' tests/deploy/platform/docker-compose.yml)"
+        [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::No medtech-platform release in tests/deploy/platform/docker-compose.yml"; exit 1; }
+        echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
     - name: Check out medtech-platform
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: chaithubk/medtech-platform
-        ref: v2.9.0
+        ref: ${{ steps.platform.outputs.ref }}
         path: medtech-platform
         persist-credentials: false
 
